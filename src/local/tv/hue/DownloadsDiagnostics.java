@@ -21,6 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** Publishes the bounded private diagnostic history without blocking callers on MediaStore. */
 final class DownloadsDiagnostics {
  private static final String NAME="ambilight-hue-diagnostics.jsonl";
+ private static final String PATH=Environment.DIRECTORY_DOWNLOADS+"/Ambilight+HUE/Diag/";
  private static final String URI_KEY="downloads_uri";
  private final Context context;
  private final ScheduledExecutorService worker=Executors.newSingleThreadScheduledExecutor();
@@ -46,7 +47,13 @@ final class DownloadsDiagnostics {
    String saved=prefs.getString(URI_KEY,"");
    if(!saved.isEmpty()){
     try{
-     write(resolver,Uri.parse(saved),snapshot);
+     Uri existing=Uri.parse(saved);
+     if(!PATH.equals(prefs.getString("downloads_path",""))){
+      ContentValues destination=new ContentValues();destination.put(MediaStore.MediaColumns.RELATIVE_PATH,PATH);
+      if(resolver.update(existing,destination,null,null)!=1)throw new IOException("Diagnostic move failed");
+      prefs.edit().putString("downloads_path",PATH).apply();
+     }
+     write(resolver,existing,snapshot);
      reportedFailure=false;
      return;
     }catch(FileNotFoundException|SecurityException stale){
@@ -56,7 +63,7 @@ final class DownloadsDiagnostics {
    ContentValues values=new ContentValues();
    values.put(MediaStore.MediaColumns.DISPLAY_NAME,NAME);
    values.put(MediaStore.MediaColumns.MIME_TYPE,"application/x-ndjson");
-   values.put(MediaStore.MediaColumns.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS+"/Ambilight Hue/");
+   values.put(MediaStore.MediaColumns.RELATIVE_PATH,PATH);
    values.put(MediaStore.MediaColumns.IS_PENDING,1);
    Uri file=resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);
    if(file==null)throw new IOException("Download creation failed");
@@ -66,7 +73,7 @@ final class DownloadsDiagnostics {
     values.clear();
     values.put(MediaStore.MediaColumns.IS_PENDING,0);
     if(resolver.update(file,values,null,null)!=1)throw new IOException("Download publication failed");
-    prefs.edit().putString(URI_KEY,file.toString()).apply();
+    prefs.edit().putString(URI_KEY,file.toString()).putString("downloads_path",PATH).apply();
     published=true;
    }finally{
     if(!published)resolver.delete(file,null,null);

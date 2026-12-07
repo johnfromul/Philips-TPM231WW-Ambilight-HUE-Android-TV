@@ -20,16 +20,67 @@ final class BridgeTransport {
   String scheme=scheme(host);boolean publicConfig="/api/config".equals(path);
   if("http".equals(scheme)&&!publicConfig&&!legacyVerified.contains(host))throw new java.io.IOException("Legacy HTTP not verified as Bridge V2");
   if("https".equals(scheme)&&!publicConfig)confirm(host);
-  HttpURLConnection raw=(HttpURLConnection)new URL(scheme+"://"+host+path).openConnection();raw.setConnectTimeout(6000);raw.setReadTimeout(10000);raw.setInstanceFollowRedirects(false);
-  if(raw instanceof HttpsURLConnection){
-   final String expected=trust.getString(host,observed.getOrDefault(host,""));SSLContext ssl=SSLContext.getInstance("TLS");
-   ssl.init(null,new TrustManager[]{new X509TrustManager(){
-    public X509Certificate[] getAcceptedIssuers(){return new X509Certificate[0];}
-    public void checkClientTrusted(X509Certificate[] c,String a)throws CertificateException{throw new CertificateException("Client certificate unsupported");}
-    public void checkServerTrusted(X509Certificate[] c,String a)throws CertificateException{try{if(c==null||c.length==0)throw new CertificateException("No Bridge certificate");c[0].checkValidity();String fp=digest(c[0]);BridgeTlsPolicy.verify(expected,fp,publicConfig);observed.put(host,fp);}catch(Exception e){throw new CertificateException(e);}}
-   }},new SecureRandom());HttpsURLConnection tls=(HttpsURLConnection)raw;tls.setSSLSocketFactory(ssl.getSocketFactory());tls.setHostnameVerifier((h,s)->{try{return host.equals(h)&&observed.getOrDefault(host,"").equals(digest((X509Certificate)s.getPeerCertificates()[0]));}catch(Exception e){return false;}});
+  HttpURLConnection raw="https".equals(scheme)
+      ?openHttps(host,path,trust.getString(host,observed.getOrDefault(host,"")),publicConfig,true)
+      :(HttpURLConnection)new URL("http://"+host+path).openConnection();
+  configure(raw);
+  Diagnostics.event("bridge","transport.selected","scheme="+scheme);
+  return raw;
+ }
+
+ private static void configure(HttpURLConnection connection){
+  connection.setConnectTimeout(6000);
+  connection.setReadTimeout(10000);
+  connection.setInstanceFollowRedirects(false);
+ }
+
+ HttpsURLConnection probeReplacement(String host,BridgeTlsPolicy.CertificateChanged change)throws Exception{
+  if(!change.previous.equals(trust.getString(host,"")))throw new java.io.IOException("Bridge trust changed during review");
+  // A candidate pin may only be used for a credential-free GET to this exact URL.
+  HttpsURLConnection probe=openHttps(host,"/api/config",change.replacement,true,false);
+  configure(probe);
+  return probe;
+ }
+
+ void approveReplacement(String host,BridgeTlsPolicy.CertificateChanged change)throws java.io.IOException{
+  synchronized(BridgeTransport.class){
+   if(!change.previous.equals(trust.getString(host,"")))throw new java.io.IOException("Bridge trust changed during review");
+   if(!trust.edit().putString(host,change.replacement).commit())throw new java.io.IOException("Cannot save Bridge certificate");
   }
-  Diagnostics.event("bridge","transport.selected","scheme="+scheme);return raw;
+  observed.put(host,change.replacement);
+ }
+
+ private HttpsURLConnection openHttps(String host,String path,String expected,boolean publicConfig,
+                                      boolean rememberObserved)throws Exception{
+  HttpsURLConnection connection=(HttpsURLConnection)new URL("https://"+host+path).openConnection();
+  SSLContext ssl=SSLContext.getInstance("TLS");
+  String[] verified={null};
+  ssl.init(null,new TrustManager[]{new X509TrustManager(){
+   public X509Certificate[] getAcceptedIssuers(){return new X509Certificate[0];}
+   public void checkClientTrusted(X509Certificate[] chain,String auth)throws CertificateException{
+    throw new CertificateException("Client certificate unsupported");
+   }
+   public void checkServerTrusted(X509Certificate[] chain,String auth)throws CertificateException{
+    if(chain==null||chain.length==0)throw new CertificateException("No Bridge certificate");
+    chain[0].checkValidity();
+    String fingerprint;
+    try{fingerprint=digest(chain[0]);}
+    catch(Exception e){throw new CertificateException(e);}
+    try{BridgeTlsPolicy.verify(expected,fingerprint,publicConfig);}
+    catch(BridgeTlsPolicy.CertificateChanged changed){
+     changed.certificate=chain[0];
+     throw changed;
+    }
+    verified[0]=fingerprint;
+    if(rememberObserved)observed.put(host,fingerprint);
+   }
+  }},new SecureRandom());
+  connection.setSSLSocketFactory(ssl.getSocketFactory());
+  connection.setHostnameVerifier((h,session)->{
+   try{return host.equals(h)&&digest((X509Certificate)session.getPeerCertificates()[0]).equals(verified[0]);}
+   catch(Exception e){return false;}
+  });
+  return connection;
  }
  void publicConfig(String host,JSONObject info)throws Exception{if("http".equals(schemes.get(host))){if(!BridgeTlsPolicy.legacyModel(info.optString("modelid")))throw new java.io.IOException("HTTP fallback requires verified Bridge V2 model");legacyVerified.add(host);}}
  void confirm(String host)throws Exception{

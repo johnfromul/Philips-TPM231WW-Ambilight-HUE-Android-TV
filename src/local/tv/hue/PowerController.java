@@ -11,6 +11,7 @@ final class PowerController {
   void write(boolean on) throws Exception;
   String read() throws Exception;
   void notifyService(boolean on) throws Exception;
+  default boolean hasNativeNotification(){return true;}
   void pause() throws Exception;
   void event(String stage,String detail);
   void failure(String stage,Exception error);
@@ -31,7 +32,7 @@ final class PowerController {
    }
    // Do not let verification failure prevent delivery of the user's explicit intent.
    // A permanent/authentication error above exits before this notification.
-   t.notifyService(on);notified=true;
+   if(t.hasNativeNotification()){t.notifyService(on);notified=true;}
    for(int read=0;read<2;read++){
     try {
      String saved=t.read();

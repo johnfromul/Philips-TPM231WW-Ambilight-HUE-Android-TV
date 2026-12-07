@@ -23,10 +23,25 @@ public final class RootSyncService extends Service {
  static final String RESUME_PREFS="direct_resume";
  static final String AIR_ACTIVATION="local.tv.hue.root.AIR_ACTIVATION";
  private static volatile String state="off";
+ static final class SessionInfo{
+  final String id,bridge,area;
+  final java.util.List<RootSyncCore.Lamp> lamps;
+  SessionInfo(String id,String bridge,String area,java.util.List<RootSyncCore.Lamp> lamps){
+   this.id=id;this.bridge=DirectBridgeProfiles.mac(bridge);this.area=area;
+   this.lamps=java.util.Collections.unmodifiableList(new java.util.ArrayList<>(lamps));
+  }
+ }
+ private static volatile SessionInfo activeSession;
+ static SessionInfo calibrationSession(){return "running".equals(state)?activeSession:null;}
  private static volatile boolean usingAir;
  private static volatile AirStatusMonitor airStatus;
  private static volatile String failureKey="sync_failed";
  private final AtomicBoolean stopRequested=new AtomicBoolean();
+ private final Object retrySignal=new Object();
+ private static final String AIR_FRAME_LOST="air_frames_lost";
+ private static final int MAX_RESUME_ATTEMPTS=6;
+ private static final long STABLE_SESSION_MS=60000;
+ private long runningSince;
  private Thread worker;
 
  static String state(){return state;}
@@ -49,6 +64,7 @@ public final class RootSyncService extends Service {
   String action=intent==null?"":intent.getAction();
   if(STOP.equals(action)){
    stopRequested.set(true);
+   synchronized(retrySignal){retrySignal.notifyAll();}
    rememberResume(false);
    if(worker==null)stopSelf();
    return START_NOT_STICKY;
@@ -61,7 +77,7 @@ public final class RootSyncService extends Service {
   String channel="root_sync";
   android.content.Context localized=AppLanguage.wrap(this);
   notifications.createNotificationChannel(new NotificationChannel(channel,DirectText.get(localized,"notification_channel"),NotificationManager.IMPORTANCE_LOW));
-  Intent open=new Intent(this,MainActivity.class);
+  Intent open=new Intent(this,RootAreasActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
   PendingIntent pending=PendingIntent.getActivity(this,0,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
   Notification notification=new Notification.Builder(this,channel).setSmallIcon(android.R.drawable.ic_media_play)
    .setContentTitle("Ambilight + Hue").setContentText(DirectText.get(localized,"option")).setContentIntent(pending).setOngoing(true).build();
@@ -179,6 +195,11 @@ public final class RootSyncService extends Service {
  private boolean interactive(){
   return getSystemService(android.os.PowerManager.class).isInteractive();
  }
+ private void waitForRetry(long millis)throws InterruptedException{
+  synchronized(retrySignal){
+   if(!stopRequested.get())retrySignal.wait(millis);
+  }
+ }
  private void runRequestedSession(boolean resume,ResultReceiver activation){
   int attempts=0;
   try {
@@ -187,7 +208,7 @@ public final class RootSyncService extends Service {
      if(!interactive()){
       state="waiting";
       attempts=0;
-      Thread.sleep(2000);
+      waitForRetry(2000);
       continue;
      }
      state="starting";
@@ -195,21 +216,31 @@ public final class RootSyncService extends Service {
       try{new RootRecovery(this).run();}
       catch(Exception e){
        Diagnostics.error("direct","direct.resume.recovery_error",e);
-       if(++attempts>=6){state="recovery";failureKey="recovery";break;}
-       state="waiting";Thread.sleep(5000);continue;
+       if(++attempts>=MAX_RESUME_ATTEMPTS){state="recovery";failureKey="recovery";break;}
+       state="waiting";waitForRetry(5000);continue;
       }
      }
      if(stopRequested.get())break;
      Diagnostics.event("direct","direct.resume.attempt","attempt="+(attempts+1));
     }
+    runningSince=-1;
     String reason=runSession(resume?null:activation);
     if(stopRequested.get())break;
     if("screen_not_interactive".equals(reason)||!interactive()&&resumeRequested(this)){
      resume=true;attempts=0;continue;
     }
-    if(!resume||"native_sync_enabled".equals(reason)||!UiStatus.paired(this)||++attempts>=6)break;
+    if(runningSince>=0&&SystemClock.elapsedRealtime()-runningSince>=STABLE_SESSION_MS)attempts=0;
+    boolean retryAir=AIR_FRAME_LOST.equals(reason);
+    if(!resume&&!retryAir||"air_not_supported".equals(reason)||"native_sync_enabled".equals(reason)||"ambilight_off".equals(reason)
+        ||!UiStatus.paired(this))break;
+    if(resume&&++attempts>=MAX_RESUME_ATTEMPTS){
+     Diagnostics.event("direct","direct.resume.exhausted","reason="+reason+" attempts="+attempts);
+     break;
+    }
+    resume=true;
     state="waiting";
-    Thread.sleep(5000);
+    Diagnostics.event("direct","direct.resume.scheduled","reason="+reason+" next_attempt="+(attempts+1));
+    waitForRetry(5000);
    }
   }catch(InterruptedException e){Thread.currentThread().interrupt();}
   finally{
@@ -226,6 +257,7 @@ public final class RootSyncService extends Service {
   String diagnosticId=Diagnostics.id();String stopReason="requested";
   String stage="recovery_check";
   try{
+   if(!AirCapability.available(this)){failureKey="air_not_supported";state="error";stopReason="air_not_supported";return stopReason;}
    if(SettingsBackup.hasInterruptedRestore(this))throw new IllegalStateException("Restore rollback required");
    if(AirSetupActivity.isRunning()){stage="air_setup";throw new IllegalStateException("Finish Ambilight Air setup first");}
    if(RootRecovery.pending(this))throw new IllegalStateException("Recovery required");
@@ -256,12 +288,14 @@ public final class RootSyncService extends Service {
    usingAir=air;
    RootSyncCore.Source source=air?new AmbilightAirSource(this,()->activateAir(activation,diagnosticId),stopRequested::get):new DirectTvApiSource(this);
    Diagnostics.event(diagnosticId,"direct.source.selected","source="+(air?"ambilight_air":"tv_api_measured"));
-   engine=new RootSyncEngine(this,host,key,client,bridge,area,lamps,mapping,source);
+   engine=new RootSyncEngine(this,host,key,client,bridge,area,lamps,mapping,source,diagnosticId);
    if(!stopRequested.get()){
     stage="engine_start";
     engine.start();
     rememberResume(true);
     Diagnostics.event(diagnosticId,"direct.session.started","lights="+lamps.size());
+    runningSince=SystemClock.elapsedRealtime();
+    activeSession=new SessionInfo(diagnosticId,bridge,area,lamps);
     state="running";
     if(source instanceof AmbilightAirSource){
      AirStatusMonitor statusMonitor=new AirStatusMonitor(api,area,(AmbilightAirSource)source);
@@ -297,7 +331,8 @@ public final class RootSyncService extends Service {
     state="error";stopReason="interrupted";
    }
   }catch(Exception e){
-   stopReason="error_at_"+stage;
+   stopReason=e instanceof AmbilightAirSource.Unavailable&&"frame_stream".equals(stage)
+       ?AIR_FRAME_LOST:"error_at_"+stage;
    android.util.Log.w("RootSync","Failed at "+stage+" ("+e.getClass().getSimpleName()+")");
    Diagnostics.error("root","root."+stage+".error",e);
    if(e instanceof AmbilightAirSource.Unavailable)failureKey="air_unavailable";
@@ -310,6 +345,7 @@ public final class RootSyncService extends Service {
    state="error";
   }
   finally{
+   activeSession=null;LampCalibration.clearSession(diagnosticId);
    airStatus=null;
    if(airStatusThread!=null)airStatusThread.interrupt();
    if(monitorThread!=null)monitorThread.interrupt();

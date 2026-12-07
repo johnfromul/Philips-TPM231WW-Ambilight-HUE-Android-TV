@@ -41,5 +41,24 @@ final class NativeLink implements AutoCloseable {
   if(!rows("HueLampsInfo").toString().equals(s.getJSONArray("lamps").toString()))throw new IOException("Restoration verification failed");
   for(int code:new int[]{4,7,10}){String key=code==4?"user":code==7?"key":"ip";if(!java.util.Objects.equals(s.isNull(key)?null:s.getString(key),call(code)))throw new IOException("Restored credential verification failed");}
  }
+ void verifyTrialRestore(JSONObject snapshot)throws Exception{
+  if(!sameRows(rows("HueBridgeInfo"),snapshot.getJSONArray("bridge"))
+      ||!sameRows(rows("HueGroupInfo"),snapshot.getJSONArray("groups")))
+   throw new IOException("Restored bridge or group rows do not match backup");
+ }
+
+ private static boolean sameRows(JSONArray left,JSONArray right)throws JSONException{
+  if(left.length()!=right.length())return false;
+  java.util.List<String> leftRows=new java.util.ArrayList<>();
+  java.util.List<String> rightRows=new java.util.ArrayList<>();
+  for(int i=0;i<left.length();i++){
+   leftRows.add(left.getJSONObject(i).toString());
+   rightRows.add(right.getJSONObject(i).toString());
+  }
+  java.util.Collections.sort(leftRows);
+  java.util.Collections.sort(rightRows);
+  return leftRows.equals(rightRows);
+ }
+
  public void close(){new Handler(Looper.getMainLooper()).post(()->{if(bound){context.unbindService(connection);bound=false;}});}
 }

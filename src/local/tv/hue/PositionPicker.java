@@ -7,7 +7,7 @@ final class PositionPicker {
  interface Selected{void accept(int angle);}
  static final float[][] POINTS={{.32f,.83f},{.22f,.62f},{.22f,.38f},{.32f,.17f},{.50f,.08f},{.68f,.17f},{.78f,.38f},{.78f,.62f},{.68f,.83f},{.50f,.92f}};
  static void show(Activity activity,String name,int angle,Selected selected){
-  Dialog dialog=new Dialog(activity);LinearLayout panel=new LinearLayout(activity);panel.setOrientation(1);panel.setPadding(32,20,32,20);panel.setBackgroundColor(Color.rgb(25,38,65));
+  Dialog dialog=new Dialog(activity);LinearLayout panel=new MenuLayout(activity);panel.setOrientation(1);panel.setPadding(32,20,32,20);panel.setBackgroundColor(Color.rgb(25,38,65));
   TextView title=new TextView(activity);title.setText(name);title.setTextSize(24);title.setTextColor(Color.WHITE);panel.addView(title);
   TextView hint=new TextView(activity);hint.setText(SetupStrings.get(activity,"position_hint"));hint.setTextColor(Color.LTGRAY);hint.setTextSize(17);panel.addView(hint);
   TextView label=new TextView(activity);label.setTextSize(23);label.setTextColor(Color.WHITE);label.setGravity(Gravity.CENTER);

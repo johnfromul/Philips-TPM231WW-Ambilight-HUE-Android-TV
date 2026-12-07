@@ -22,18 +22,22 @@ final class AirWizardRemote {
  private static final String WIDGET="org.droidtv.ui.tvwidget2k15:id/";
  private final AccessibilityService service;
  private final WindowManager windows;
+ private final Runnable onClosed;
  private final Handler handler=new Handler(Looper.getMainLooper());
  private LinearLayout panel;
  private long waitUntil;
  private boolean closed;
  private int shownWindow=-1;
+ private String shownRows="";
+ private boolean enteredAir;
+ private final long expiresAt=SystemClock.elapsedRealtime()+10*60*1000L;
  private final Runnable poll=new Runnable(){
   @Override public void run(){
    if(closed)return;
    try{update();}catch(RuntimeException e){
     Diagnostics.error("air","air.remote.overlay.error",e);close();return;
    }
-   handler.postDelayed(this,400);
+   if(!closed)handler.postDelayed(this,400);
   }
  };
 
@@ -45,37 +49,63 @@ final class AirWizardRemote {
    this.text=text;this.description=description;this.bounds=bounds;this.enabled=enabled;this.focused=focused;
   }
  }
- AirWizardRemote(AccessibilityService service){
+ AirWizardRemote(AccessibilityService service,Runnable onClosed){
   this.service=service;
+  this.onClosed=onClosed;
   windows=service.getSystemService(WindowManager.class);
  }
  void start(){handler.post(poll);}
- void close(){closed=true;handler.removeCallbacksAndMessages(null);hide();}
+ boolean isClosed(){return closed;}
+ void windowChanged(){handler.removeCallbacks(refresh);handler.post(refresh);}
+ private final Runnable refresh=()->{if(!closed)try{update();}catch(RuntimeException error){Diagnostics.error("air","air.remote.window.error",error);close();}};
+ void close(){
+  if(closed)return;
+  closed=true;
+  handler.removeCallbacksAndMessages(null);
+  try{hide();}finally{onClosed.run();}
+ }
 
  private void update(){
-  if(SystemClock.elapsedRealtime()<waitUntil)return;
+  if(SystemClock.elapsedRealtime()>=expiresAt){Diagnostics.event("air","air.remote.expired","");close();return;}
   AccessibilityNodeInfo root=topApplication();
-  if(root==null)return;
+  if(root==null){hide();return;}
   try{
    String owner=String.valueOf(root.getPackageName());
-   if(panel!=null&&root.getWindowId()==shownWindow&&PACKAGE.equals(owner))return;
-   // A focusable overlay can temporarily be the only accessible window.
-   if(panel!=null&&service.getPackageName().equals(owner))return;
-   if(!PACKAGE.equals(owner)){hide();return;}
+   if(!PACKAGE.equals(owner)){
+    hide();
+    // Leaving the wizard ends assistance, even if our setup Activity never resumes.
+    if(enteredAir){Diagnostics.event("air","air.remote.left_wizard","owner="+owner);close();}
+    return;
+   }
+   enteredAir=true;
    List<Row> rows=rows(root);
    if(!supported(root,rows)){hide();return;}
+   if(SystemClock.elapsedRealtime()<waitUntil)return;
+   String signature=signature(rows);
+   if(panel!=null&&root.getWindowId()==shownWindow&&signature.equals(shownRows))return;
    hide();
    show(rows,root.getWindowId());
+   shownRows=signature;
   }finally{root.recycle();}
+ }
+ private static String signature(List<Row> rows){
+  StringBuilder value=new StringBuilder();
+  for(Row row:rows)value.append(row.text).append('|').append(row.description).append('|')
+      .append(row.bounds.toShortString()).append('|').append(row.enabled).append(';');
+  return value.toString();
  }
 
  private AccessibilityNodeInfo topApplication(){
   List<AccessibilityWindowInfo> list=service.getWindows();
   try{
    for(AccessibilityWindowInfo window:list){
-    if(window.getType()!=AccessibilityWindowInfo.TYPE_APPLICATION)continue;
+    // Never treat our focusable accessibility overlay as the underlying application.
+    if(window.getType()==AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY)continue;
+    if(window.getType()!=AccessibilityWindowInfo.TYPE_APPLICATION&&!window.isActive()&&!window.isFocused())continue;
     AccessibilityNodeInfo root=window.getRoot();
-    if(root!=null)return root; // Android returns windows in descending layer order.
+    if(root!=null&&!root.isVisibleToUser()){root.recycle();continue;}
+    // A missing foreground root must not expose a stale Air window behind it.
+    return root;
    }
    return service.getRootInActiveWindow();
   }finally{for(AccessibilityWindowInfo window:list)window.recycle();}
@@ -124,6 +154,10 @@ final class AirWizardRemote {
   for(Row row:rows)bounds.union(row.bounds);
   LinearLayout overlay=new LinearLayout(service){
    @Override public boolean dispatchKeyEvent(KeyEvent event){
+    if(event.getAction()==KeyEvent.ACTION_DOWN&&!wizardWindow(windowId)){
+     Diagnostics.event("air","air.remote.key_scope_lost","key="+event.getKeyCode());
+     close();return false;
+    }
     if(event.getKeyCode()==KeyEvent.KEYCODE_BACK){
      if(event.getAction()==KeyEvent.ACTION_UP){
       waitUntil=SystemClock.elapsedRealtime()+1000;
@@ -166,6 +200,12 @@ final class AirWizardRemote {
   (selected==null?first:selected).requestFocus();
   Diagnostics.event("air","air.remote.overlay","visible=true");
  }
+ private boolean wizardWindow(int windowId){
+  AccessibilityNodeInfo root=topApplication();
+  if(root==null)return false;
+  try{return root.getWindowId()==windowId&&PACKAGE.equals(String.valueOf(root.getPackageName()))&&supported(root,rows(root));}
+  finally{root.recycle();}
+ }
  private void activate(Row chosen,int windowId){
   waitUntil=SystemClock.elapsedRealtime()+900;
   hide();
@@ -198,7 +238,9 @@ final class AirWizardRemote {
  }
  private void hide(){
   if(panel==null)return;
-  windows.removeViewImmediate(panel);
-  panel=null;shownWindow=-1;
+  int previous=shownWindow;
+  try{windows.removeViewImmediate(panel);}
+  finally{panel=null;shownWindow=-1;shownRows="";}
+  Diagnostics.event("air","air.remote.overlay","visible=false window="+previous);
  }
 }

@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="local.tv.hue" android:versionCode="69" android:versionName="1.15-test2">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="local.tv.hue" android:versionCode="94" android:versionName="1.15-test26a">
  <uses-permission android:name="android.permission.INTERNET"/>
  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
@@ -21,7 +21,8 @@
    <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter>
   </receiver>
   <receiver android:name=".UpdateInstallReceiver" android:exported="false"/>
-  <activity android:name=".RootAreasActivity" android:exported="false"/>
+  <activity android:name=".ColorCalibrationActivity" android:exported="false"/>
+
   <activity android:name=".RootRecoveryActivity" android:exported="false"/>
   <service android:name=".PairingAccessibility" android:label="@string/pairing_accessibility_label" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true">
    <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
@@ -32,7 +33,8 @@
   <activity android:name=".QrPairingActivity" android:exported="false"/>
   <service android:name=".QrPairingService" android:exported="false" android:foregroundServiceType="mediaProjection"/>
   <activity android:name=".BackupActivity" android:exported="false"/>
-  <activity android:name=".MainActivity" android:exported="true" android:excludeFromRecents="true" android:launchMode="singleTop">
+  <activity android:name=".MainActivity" android:exported="true" android:excludeFromRecents="true" android:launchMode="singleTop"/>
+  <activity android:name=".RootAreasActivity" android:exported="true" android:excludeFromRecents="true">
    <intent-filter>
     <action android:name="android.intent.action.MAIN"/>
     <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>

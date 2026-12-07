@@ -37,6 +37,8 @@ public class LightsActivity extends Activity {
  private LinearLayout panel;
  private EditText hostInput;
  private TextView status;
+ private final java.util.Map<String,Boolean> checkedBridges=new java.util.HashMap<>();
+ private final java.util.Set<String> checkingBridges=new java.util.HashSet<>();
  private TextView pairSummary;private Button bridgePairButton,appPairButton;
  private Button findBridge;
  private Spinner bridgePicker;private ArrayAdapter<String> bridgeAdapter;
@@ -46,6 +48,7 @@ public class LightsActivity extends Activity {
  private BridgeTransport bridgeTransport;
  private String host,token,bridgeMac,clientKey;
  private boolean showingLights;
+ private boolean nativeBridgeDiagnostic;
  private Runnable afterTvPairing;
  private static final int TV_PAIRING=141;
  private int connectionFocus;
@@ -65,15 +68,18 @@ public class LightsActivity extends Activity {
  private static class HueError extends IOException {final int type;HueError(int type,String text){super(text);this.type=type;}}
  @Override public void onCreate(Bundle state) {
   super.onCreate(state);connectionFocus=state==null?0:state.getInt("connection_focus",0);Diagnostics.init(this);Diagnostics.event("lifecycle","lights.create",""); prefs=getSharedPreferences("hue_bridge",MODE_PRIVATE);bridgeTransport=new BridgeTransport(this);
+  try(InputStream marker=getAssets().open("native-bridge-diagnostic.txt")){
+   nativeBridgeDiagnostic=marker.read()!=-1;
+  }catch(IOException ignored){}
   connectionScreen();
  }
  private void base(String title) {
   stopCountdown();
   choices.clear(); positions.clear();brightness.clear();controls.clear();
-  panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
+  panel=new MenuLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
   panel.setPadding(72,32,72,40); panel.setBackgroundColor(Color.rgb(25,38,65));
   ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.addView(panel);setContentView(scroll);
-  text(title,27);
+  text(title,26);
   status=text("",17);
  }
  private TextView text(String value,int size) {
@@ -81,7 +87,7 @@ public class LightsActivity extends Activity {
   t.setPadding(0,8,0,12);panel.addView(t);return t;
  }
  private Button button(String label,Runnable action) {
-  Button b=new Button(this);b.setFocusableInTouchMode(true);b.setText(label);b.setTextSize(20);b.setAllCaps(false);
+  Button b=new Button(this);b.setFocusableInTouchMode(true);b.setText(label);if(showingLights)b.setTextSize(20);b.setAllCaps(false);
   b.setPadding(24,0,24,0);b.setGravity(Gravity.CENTER);b.setMinHeight(128);
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams((int)(getResources().getDisplayMetrics().widthPixels*.65f),128);lp.gravity=Gravity.CENTER_HORIZONTAL;lp.setMargins(0,8,0,8);
   final int index=controls.size();final boolean lightsPage=showingLights;
@@ -90,34 +96,65 @@ public class LightsActivity extends Activity {
  }
  private void connectionScreen() {
   persistDraft();stopDiscovery();showingLights=false;
-  base(SetupStrings.get(this,"setup"));
-  text(SetupStrings.get(this,"help"),18);
+  base(directBridgeSetup()?DirectText.get(this,"bridge_manage"):SetupStrings.get(this,"setup"));
+  text(directBridgeSetup()?DirectText.get(this,"bridge_manage_help"):SetupStrings.get(this,"help"),14);
+  // Show the workflow first, followed by network requirements and the IP row.
+  panel.removeView(status);panel.addView(status);
   if(SettingsBackup.hasInterruptedRestore(this)){
    status.setText(SetupStrings.get(this,"backup_rollback"));
    button(Strings.get(this,"back"),this::finish);
    return;
   }
   if(getSharedPreferences("native_setup_recovery",0).contains("snapshot")){
+   if(trialPending()){
+    status.setText(SetupStrings.get(this,"trial_pending"));
+    button(SetupStrings.get(this,"trial_restore"),this::recover);
+    button(Strings.get(this,"back"),this::finish);
+    return;
+   }
    status.setText(SetupStrings.get(this,"recovery"));button(SetupStrings.get(this,"recover"),this::recover);button(Strings.get(this,"back"),this::finish);return;
   }
   hostInput=new EditText(this);hostInput.setSingleLine(true);hostInput.setTextColor(Color.WHITE);
   hostInput.setTextSize(20);hostInput.setHint(Strings.get(this,"ip_hint"));hostInput.setHintTextColor(Color.LTGRAY);
   hostInput.setInputType(android.text.InputType.TYPE_CLASS_PHONE);
-  hostInput.setText(prefs.getString("discovery_selected_host",prefs.getString("host","")));panel.addView(hostInput,new LinearLayout.LayoutParams(-1,110));
+  hostInput.setText(prefs.getString("discovery_selected_host",prefs.getString("host","")));
+  LinearLayout ipRow=new MenuLayout(this);ipRow.setGravity(Gravity.CENTER_VERTICAL);
+  panel.addView(ipRow,new LinearLayout.LayoutParams(-1,-2));
+  ipRow.addView(hostInput,new LinearLayout.LayoutParams(0,110,3));
+  TextView ipHelp=text(DirectText.get(this,"manual_ip_help"),15);panel.removeView(ipHelp);
+  LinearLayout.LayoutParams ipHelpLayout=new LinearLayout.LayoutParams(0,-2,7);
+  ipHelpLayout.leftMargin=Math.round(16*getResources().getDisplayMetrics().density);
+  ipRow.addView(ipHelp,ipHelpLayout);
   hostInput.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){refreshPairStatus();}public void afterTextChanged(android.text.Editable s){}});
-  discoveredHosts.clear();discoveredIds.clear();bridgePicker=new Spinner(this);MenuStyle.apply(bridgePicker);bridgeAdapter=new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new ArrayList<String>());bridgePicker.setAdapter(bridgeAdapter);panel.addView(bridgePicker,new LinearLayout.LayoutParams(-1,96));
+  discoveredHosts.clear();discoveredIds.clear();bridgePicker=new Spinner(this);MenuStyle.apply(bridgePicker);bridgeAdapter=UiColors.bridgePicker(this,new ArrayList<>());bridgePicker.setAdapter(bridgeAdapter);panel.addView(bridgePicker,new LinearLayout.LayoutParams(-1,96));
   restoreDiscoveredBridges();
   bridgePicker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> p,android.view.View v,int position,long id){if(position>=0&&position<discoveredHosts.size()&&hostInput!=null){hostInput.setText(discoveredHosts.get(position));prefs.edit().putString("discovery_selected_host",discoveredHosts.get(position)).apply();}}public void onNothingSelected(AdapterView<?> p){}});
   TextView emptyBridgeHint=text("",16);String locale=getResources().getConfiguration().locale.getLanguage();emptyBridgeHint.setText("cs".equals(locale)?"Po dokončení vyhledávání zde vyberte svůj Bridge, pokud je k dispozici více než jeden.":"de".equals(locale)?"Wählen Sie hier nach der Suche Ihre Bridge aus, wenn mehr als eine verfügbar ist.":"fr".equals(locale)?"Une fois la recherche terminée, sélectionnez ici votre pont si plusieurs sont disponibles.":"es".equals(locale)?"Cuando termine la búsqueda, seleccione aquí su puente si hay más de uno disponible.":"pl".equals(locale)?"Po zakończeniu wyszukiwania wybierz tutaj mostek, jeśli znaleziono więcej niż jeden.":"After the search is complete, select your Bridge here if more than one is available.");emptyBridgeHint.setVisibility(discoveredHosts.isEmpty()?android.view.View.VISIBLE:android.view.View.GONE);bridgeAdapter.registerDataSetObserver(new android.database.DataSetObserver(){public void onChanged(){emptyBridgeHint.setVisibility(discoveredHosts.isEmpty()?android.view.View.VISIBLE:android.view.View.GONE);}});
   text(FeatureStrings.get(this,"discovery_hint"),16);
   pairSummary=text("",17);
+  if(directBridgeSetup())pairSummary.setVisibility(android.view.View.GONE);
   findBridge=button(prefs.getBoolean("discovery_searched",false)?FeatureStrings.get(this,"discover_again"):Strings.get(this,"discover"),this::discover);
   hostInput.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
   hostInput.setOnEditorActionListener((v,action,event)->{if(action==android.view.inputmethod.EditorInfo.IME_ACTION_DONE||(event!=null&&event.getKeyCode()==android.view.KeyEvent.KEYCODE_ENTER)){android.view.inputmethod.InputMethodManager keyboard=(android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);if(keyboard!=null)keyboard.hideSoftInputFromWindow(v.getWindowToken(),0);v.clearFocus();findBridge.requestFocus();return true;}return false;});
   bridgePairButton=button(SetupStrings.get(this,"pair"),this::chooseBridgePairTransport);
-  appPairButton=button(SetupStrings.get(this,"tv_qr_pair"),this::pairApp);
-  button(Strings.get(this,"load"),() -> load(false));
+  if(!directBridgeSetup()){
+   appPairButton=button(SetupStrings.get(this,"tv_qr_pair"),this::pairApp);
+   button(Strings.get(this,"load"),() -> load(false));
+  }else appPairButton=null;
   button(Strings.get(this,"back"),this::back);
+  {
+   int columns=directBridgeSetup()?2:3;
+   LinearLayout grid=new MenuLayout(this);grid.setOrientation(LinearLayout.VERTICAL);panel.addView(grid);
+   LinearLayout row=null;
+   for(int i=0;i<controls.size();i++){
+    if(i%columns==0){row=new MenuLayout(this);grid.addView(row);}
+    Button control=controls.get(i);panel.removeView(control);
+    LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(0,Math.round(58*getResources().getDisplayMetrics().density),1);params.setMargins(6,6,6,6);
+    row.addView(control,params);
+   }
+   int remaining=controls.size()%columns;
+   for(int i=remaining;i>0&&i<columns;i++)row.addView(new android.view.View(this),new LinearLayout.LayoutParams(0,1,1));
+  }
   status.setText(Strings.get(this,"network_required"));
   refreshPairStatus();restoreConnectionFocus();
  }
@@ -144,17 +181,42 @@ public class LightsActivity extends Activity {
   try{JSONObject saved=new JSONObject(getSharedPreferences("bridge_profiles",0).getString(mac,"{}"));return !saved.optString("token").isEmpty()&&!saved.optString("clientkey").isEmpty();}catch(JSONException e){return false;}
  }
  private void refreshPairStatus(){
-  if(showingLights||pairSummary==null||bridgePairButton==null||appPairButton==null)return;
+  if(showingLights||pairSummary==null||bridgePairButton==null)return;
   boolean bridge=hostInput!=null&&storedBridgeForHost(hostInput.getText().toString().trim());
+  String candidate=hostInput==null?"":hostInput.getText().toString().trim();
+  if(directBridgeSetup()){
+   if(bridge&&!checkedBridges.containsKey(candidate))verifySavedBridge(candidate);
+   bridge=Boolean.TRUE.equals(checkedBridges.get(candidate));
+   bridgePairButton.setEnabled(!busy&&!bridge&&!checkingBridges.contains(candidate));
+  }
   boolean app=UiStatus.paired(this);
   bridgePairButton.setText(UiColors.marks((bridge?"✓ ":"✕ ")+SetupStrings.get(this,"pair")));
-  appPairButton.setText(UiColors.marks((app?"✓ ":"✕ ")+SetupStrings.get(this,"tv_qr_pair")));
-  pairSummary.setText(UiColors.summary(this,FeatureStrings.get(this,"bridge")+": "+(hostInput==null?"":hostInput.getText().toString())
-      +"\n"+SetupStrings.get(this,"pair")+": "+(bridge?"✓ "+FeatureStrings.get(this,"stored"):"✕ "+FeatureStrings.get(this,"not_ready"))
+  if(appPairButton!=null)appPairButton.setText(UiColors.marks((app?"✓ ":"✕ ")+SetupStrings.get(this,"tv_qr_pair")));
+  pairSummary.setText(UiColors.marks(DirectText.get(this,"bridge_credentials")+": "+(bridge?"✓ "+FeatureStrings.get(this,"stored"):"✕ "+FeatureStrings.get(this,"not_ready"))
       +"\n"+FeatureStrings.get(this,"tv_pairing")+": "+(app?"✓ "+FeatureStrings.get(this,"stored"):"✕ "+FeatureStrings.get(this,"not_ready"))));
  }
+ private void verifySavedBridge(String candidate){
+  if(!checkingBridges.add(candidate))return;
+  worker.execute(()->{
+   boolean valid=false;
+   try{
+    for(DirectBridgeProfiles.Profile profile:DirectBridgeProfiles.all(this)){
+     if(!candidate.equals(profile.host))continue;
+     HueEntertainmentApi api=new HueEntertainmentApi(getApplicationContext(),candidate,profile.token);
+     api.verifyBridge(profile.mac);
+     api.applicationId();
+     valid=true;break;
+    }
+   }catch(Exception error){Diagnostics.event("bridge","bridge.authorization.check_failed",error.getClass().getSimpleName());}
+   boolean verified=valid;
+   ui(()->{checkingBridges.remove(candidate);checkedBridges.put(candidate,verified);refreshPairStatus();});
+  });
+ }
+
+ private boolean directBridgeSetup(){return getIntent().getBooleanExtra("direct_bridge_setup",false);}
  private void chooseBridgePairTransport(){
   if(busy)return;
+  if(directBridgeSetup()){bridgeTransport=new BridgeTransport(this,true);load(true);return;}
   AlertDialog dialog=new AlertDialog.Builder(this).setTitle(SetupStrings.get(this,"pair"))
       .setMessage(DirectText.get(this,"pair_https_hint"))
       .setNegativeButton(Strings.get(this,"cancel"),null)
@@ -226,22 +288,140 @@ public class LightsActivity extends Activity {
   return actual;
  }
  private void task(String message,Task work) {
-  if(busy)return;busy=true;for(Button b:controls)b.setEnabled(false);if(hostInput!=null)hostInput.setEnabled(false);status.setText(message);
+  if(busy)return;
+  final android.view.View focused=getCurrentFocus(),originalPanel=panel;
+  busy=true;for(Button b:controls)b.setEnabled(false);if(hostInput!=null)hostInput.setEnabled(false);
+  if(bridgePicker!=null)bridgePicker.setEnabled(false);
+  status.setText(message);
   worker.execute(() -> {
    String id=Diagnostics.id();diagnosticId.set(id);Diagnostics.event(id,"lights.task.begin","");Diagnostics.network(this,id);
    try {work.run();Diagnostics.event(id,"lights.task.ok","");}catch(Exception e){Diagnostics.error(id,"lights.task.error",e);ui(() -> status.setText(bridgeTransport.requiresHttps()&&(e instanceof ConnectException||e instanceof NoRouteToHostException||e instanceof javax.net.ssl.SSLException)?DirectText.get(this,"https_unavailable")+" ("+id+")":Strings.get(this,"operation_failed",id)));}
-   finally {Diagnostics.event(id,"lights.task.end","");diagnosticId.remove();ui(() -> {stopCountdown();for(Button b:controls)b.setEnabled(true);if(hostInput!=null)hostInput.setEnabled(true);busy=false;});}
+   finally {Diagnostics.event(id,"lights.task.end","");diagnosticId.remove();ui(() -> {stopCountdown();for(Button b:controls)b.setEnabled(true);if(hostInput!=null)hostInput.setEnabled(true);
+    if(bridgePicker!=null)bridgePicker.setEnabled(true);
+    busy=false;refreshPairStatus();
+    if(panel==originalPanel&&focused!=null&&focused.isShown()&&focused.isEnabled())focused.requestFocus();
+   });}
   });
  }
  private void ui(Runnable r){runOnUiThread(() -> {if(!closing&&!isFinishing())r.run();});}
+ private static final class SavedBridge {
+  final String mac,id,model,name;
+  SavedBridge(String mac,JSONObject profile){
+   this.mac=mac;id=normalize(profile.optString("bridge_id"));
+   model=profile.optString("model");name=profile.optString("name",mac);
+  }
+  String details(){
+   return name+(model.isEmpty()?"":" · "+model)+(id.isEmpty()?"":" · Bridge ID: "+id)+" · MAC: "+mac;
+  }
+ }
+
+ private SavedBridge savedBridgeAt(String host){
+  SavedBridge match=null;
+  for(Map.Entry<String,?> entry:getSharedPreferences("bridge_profiles",0).getAll().entrySet()){
+   String mac=entry.getKey();
+   if(!mac.matches("[0-9a-f]{12}")||!(entry.getValue() instanceof String))continue;
+   try{
+    JSONObject profile=new JSONObject((String)entry.getValue());
+    if(!host.equals(profile.optString("host"))||profile.optString("token").isEmpty()
+        ||profile.optString("clientkey").isEmpty())continue;
+    if(match!=null)return null;
+    match=new SavedBridge(mac,profile);
+   }catch(JSONException ignored){}
+  }
+  return match;
+ }
+
+ private JSONObject bridgeConfigForLoad(String host)throws Exception{
+  try{return (JSONObject)request(host,"/api/config",null);}
+  catch(javax.net.ssl.SSLHandshakeException error){
+   BridgeTlsPolicy.CertificateChanged changed=BridgeTlsPolicy.certificateChange(error);
+   if(changed==null)throw error;
+   return reviewBridgeCertificate(host,changed);
+  }
+ }
+
+ private JSONObject reviewBridgeCertificate(String host,BridgeTlsPolicy.CertificateChanged changed)throws Exception{
+  String id=diagnosticId.get();
+  logCertificateChange(id,host,changed);
+  SavedBridge saved=savedBridgeAt(host);
+  if(saved==null)return stopCertificateReview(id,"no_unique_profile","changed_identity_refused");
+  HttpURLConnection probe=bridgeTransport.probeReplacement(host,changed);
+  JSONObject info;
+  try{
+   if(probe.getResponseCode()!=200)throw new IOException("Bridge certificate review config unavailable");
+   try(InputStream body=probe.getInputStream()){
+    ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+    byte[] buffer=new byte[4096];
+    for(int count;(count=body.read(buffer))!=-1;){
+     if(bytes.size()+count>65536)throw new IOException("Bridge config too large");
+     bytes.write(buffer,0,count);
+    }
+    info=new JSONObject(bytes.toString("UTF-8"));
+   }
+  }finally{probe.disconnect();}
+  if(!BridgeTlsPolicy.sameBridge(saved.mac,saved.id,saved.model,normalize(info.optString("mac")),
+      normalize(info.optString("bridgeid")),info.optString("modelid")))
+   return stopCertificateReview(id,"bridge_identity_mismatch","changed_identity_refused");
+
+  CompletableFuture<Boolean> approval=new CompletableFuture<>();
+  runOnUiThread(()->{
+   if(isFinishing()||isDestroyed()){approval.complete(false);return;}
+   AlertDialog dialog=new AlertDialog.Builder(this).setTitle(TlsStrings.get(this,"changed_title"))
+       .setMessage(TlsStrings.get(this,"changed_help")+"\n\n"+saved.details()+"\n"+host
+           +"\n\nSHA-256 ("+TlsStrings.get(this,"changed_previous")+"):\n"+changed.previous
+           +"\nSHA-256 ("+TlsStrings.get(this,"changed_new")+"):\n"+changed.replacement)
+       .setNegativeButton(Strings.get(this,"cancel"),(d,w)->approval.complete(false))
+       .setPositiveButton(TlsStrings.get(this,"trust"),(d,w)->approval.complete(true))
+       .setOnDismissListener(d->approval.complete(false)).create();
+   dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus());
+   dialog.show();
+   new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(()->{
+    if(approval.complete(false))dialog.dismiss();
+   },120000);
+  });
+  if(!approval.get(125,TimeUnit.SECONDS)||closing)return stopCertificateReview(id,"declined","changed_cancelled");
+  bridgeTransport.approveReplacement(host,changed);
+  Diagnostics.event(id,"bridge.certificate.change.approved","host="+host);
+  return info;
+ }
+
+ private JSONObject stopCertificateReview(String id,String reason,String message){
+  Diagnostics.event(id,"bridge.certificate.change.stopped","reason="+reason);
+  ui(()->status.setText(TlsStrings.get(this,message)+" ("+id+")"));
+  return null;
+ }
+
+ private static void logCertificateChange(String id,String host,BridgeTlsPolicy.CertificateChanged changed){
+  Diagnostics.event(id,"bridge.certificate.changed","reason=pin_mismatch host="+host
+      +" saved_sha256="+changed.previous+" presented_sha256="+changed.replacement);
+  java.security.cert.X509Certificate certificate=changed.certificate;
+  if(certificate==null)return;
+  Diagnostics.event(id,"bridge.certificate.details","serial="+certificate.getSerialNumber().toString(16)
+      +" not_before_ms="+certificate.getNotBefore().getTime()+" not_after_ms="+certificate.getNotAfter().getTime()
+      +" subject="+certificate.getSubjectX500Principal().getName()+" issuer="+certificate.getIssuerX500Principal().getName());
+  try{
+   String encoded=android.util.Base64.encodeToString(certificate.getEncoded(),android.util.Base64.NO_WRAP);
+   int size=1200,total=(encoded.length()+size-1)/size;
+   for(int part=0;part<total;part++){
+    int from=part*size;
+    Diagnostics.event(id,"bridge.certificate.public_der","part="+(part+1)+"/"+total
+        +" base64="+encoded.substring(from,Math.min(from+size,encoded.length())));
+   }
+  }catch(java.security.cert.CertificateEncodingException e){Diagnostics.error(id,"bridge.certificate.encoding_failed",e);}
+ }
+
  private void load(boolean pair) {
   String candidate=hostInput.getText().toString().trim();
   prefs.edit().putString("discovery_selected_host",candidate).apply();
   stopDiscovery();
   status.setTextColor(pair?Color.rgb(255,217,92):Color.WHITE);status.setTypeface(null,pair?android.graphics.Typeface.BOLD:android.graphics.Typeface.NORMAL);
   task(Strings.get(this,pair?"pair_press":"connecting"),() -> {
-   String mac=checkBridge(candidate,"");
-   bridgeName=((JSONObject)request(candidate,"/api/config",null)).optString("name",mac);
+   JSONObject bridgeInfo=bridgeConfigForLoad(candidate);
+   if(bridgeInfo==null)return;
+   String mac=normalize(bridgeInfo.optString("mac"));
+   if(mac.length()!=12)throw new IOException("Invalid Bridge identity");
+   updateDiscoveredDetails(candidate,bridgeInfo,mac);
+   bridgeName=bridgeInfo.optString("name",mac);
    SharedPreferences profiles=getSharedPreferences("bridge_profiles",0);
    JSONObject profile=new JSONObject(profiles.getString(mac,"{}"));
    String key=profile.optString("token",prefs.getString("mac","").equals(mac)?prefs.getString("token",""):"");
@@ -251,7 +431,7 @@ public class LightsActivity extends Activity {
    if(pair&&!key.isEmpty()&&!streamKey.isEmpty())try{Object existing=request(candidate,"/api/"+URLEncoder.encode(key,"UTF-8")+"/lights",null);if(!(existing instanceof JSONObject))throw new IOException("Unexpected lights response");mustPair=false;Diagnostics.event(diagnosticId.get(),"bridge.authorization.reused","");}catch(HueError e){if(e.type!=1)throw e;Diagnostics.event(diagnosticId.get(),"bridge.authorization.expired","type=1");mustPair=true;}
    if(mustPair){
     bridgeTransport.open(candidate,"/api").disconnect();
-    CompletableFuture<Boolean> acknowledged=new CompletableFuture<>();ui(()->{String l=getResources().getConfiguration().locale.getLanguage();String prompt="cs".equals(l)?"Stiskněte tlačítko na Hue Bridge a poté potvrďte OK. Párování bude čekat nejvýše 120 sekund.":"de".equals(l)?"Drücken Sie die Taste an der Hue Bridge und bestätigen Sie mit OK. Die Kopplung wartet höchstens 120 Sekunden.":"fr".equals(l)?"Appuyez sur le bouton du pont Hue, puis confirmez avec OK. L’association attendra jusqu’à 120 secondes.":"es".equals(l)?"Pulse el botón del puente Hue y confirme con OK. La vinculación esperará hasta 120 segundos.":"pl".equals(l)?"Naciśnij przycisk mostka Hue, a następnie potwierdź OK. Parowanie potrwa maksymalnie 120 sekund.":"Press the button on your Hue Bridge, then select OK. Pairing will wait up to 120 seconds.";new AlertDialog.Builder(this).setTitle(SetupStrings.get(this,"pair")).setMessage(prompt).setPositiveButton("OK",(d,w)->acknowledged.complete(true)).setNegativeButton(Strings.get(this,"cancel"),(d,w)->acknowledged.complete(false)).setOnCancelListener(d->acknowledged.complete(false)).show();});
+    CompletableFuture<Boolean> acknowledged=new CompletableFuture<>();ui(()->{String l=getResources().getConfiguration().locale.getLanguage();String prompt="cs".equals(l)?"Stiskněte tlačítko na Hue Bridge a poté potvrďte OK. Párování bude čekat nejvýše 120 sekund.":"de".equals(l)?"Drücken Sie die Taste an der Hue-Bridge und bestätigen Sie mit OK. Die Kopplung wartet höchstens 120 Sekunden.":"fr".equals(l)?"Appuyez sur le bouton du pont Hue, puis confirmez avec OK. L’association attendra jusqu’à 120 secondes.":"es".equals(l)?"Pulse el botón del puente Hue y confirme con OK. La vinculación esperará hasta 120 segundos.":"pl".equals(l)?"Naciśnij przycisk mostka Hue, a następnie potwierdź OK. Parowanie potrwa maksymalnie 120 sekund.":"Press the button on your Hue Bridge, then select OK. Pairing will wait up to 120 seconds.";new AlertDialog.Builder(this).setTitle(SetupStrings.get(this,"pair")).setMessage(prompt).setPositiveButton("OK",(d,w)->acknowledged.complete(true)).setNegativeButton(Strings.get(this,"cancel"),(d,w)->acknowledged.complete(false)).setOnCancelListener(d->acknowledged.complete(false)).show();});
     if(!acknowledged.get(120,TimeUnit.SECONDS))throw new IOException("Pairing cancelled");
     final long deadline=android.os.SystemClock.elapsedRealtime()+BRIDGE_WAIT_MS;
     ui(()->{status.setTextColor(Color.rgb(255,217,92));status.setTypeface(null,android.graphics.Typeface.BOLD);countdown("pair_wait",deadline,()->{});});
@@ -265,10 +445,18 @@ public class LightsActivity extends Activity {
     key=result.getJSONObject(0).getJSONObject("success").getString("username");
     streamKey=result.getJSONObject(0).getJSONObject("success").getString("clientkey");
    }
-   if(!key.isEmpty()&&!streamKey.isEmpty()){profile.put("token",key).put("clientkey",streamKey).put("host",candidate).put("name",bridgeName);if(!profiles.edit().putString(mac,profile.toString()).commit())throw new IOException("Profile save failed");}
+   if(!key.isEmpty()&&!streamKey.isEmpty()){profile.put("token",key).put("clientkey",streamKey).put("host",candidate).put("name",bridgeName).put("model",bridgeInfo.optString("modelid")).put("bridge_id",normalize(bridgeInfo.optString("bridgeid")));if(!profiles.edit().putString(mac,profile.toString()).commit())throw new IOException("Profile save failed");}
    if(key.isEmpty())throw new IOException("Stiskněte fyzické tlačítko můstku a zvolte Spárovat.");
    Object response=request(candidate,"/api/"+URLEncoder.encode(key,"UTF-8")+"/lights",null);
    if(!(response instanceof JSONObject))throw new IOException("Můstek nevrátil seznam světel.");
+   if(directBridgeSetup()){
+    DirectBridgeProfiles.save(this,DirectBridgeProfiles.profile(mac,candidate,bridgeName,key,streamKey));
+    ui(()->{
+     checkedBridges.put(candidate,true);
+     stopCountdown();status.setTextColor(Color.WHITE);status.setTypeface(null,android.graphics.Typeface.NORMAL);
+     status.setText(SetupStrings.get(this,"pair_success"));refreshPairStatus();
+    });return;
+   }
    JSONObject lamps=(JSONObject)response;
    ArrayList<Integer> ids=new ArrayList<>();for(Iterator<String> it=lamps.keys();it.hasNext();){String id=it.next();JSONObject lamp=lamps.getJSONObject(id);String type=lamp.optString("type");if("Color light".equals(type)||"Extended color light".equals(type)){int n=Integer.parseInt(id);if(n>0)ids.add(n);}}
    Collections.sort(ids);nativeRowsAtLoad=readSelection();nativeMacAtLoad=tvMac();Map<Integer,ContentValues> selected=mac.equals(nativeMacAtLoad)?nativeRowsAtLoad:new LinkedHashMap<>();
@@ -288,7 +476,7 @@ public class LightsActivity extends Activity {
   text(SetupStrings.get(this,"select"),18);
   for(int id:ids) {
    JSONObject lamp=lamps.optJSONObject(String.valueOf(id));
-   LinearLayout lampRow=new LinearLayout(this);lampRow.setOrientation(LinearLayout.HORIZONTAL);lampRow.setGravity(Gravity.CENTER_VERTICAL);panel.addView(lampRow,new LinearLayout.LayoutParams(-1,128));
+   LinearLayout lampRow=new MenuLayout(this);lampRow.setOrientation(LinearLayout.HORIZONTAL);lampRow.setGravity(Gravity.CENTER_VERTICAL);panel.addView(lampRow,new LinearLayout.LayoutParams(-1,128));
    CheckBox box=new CheckBox(this);box.setText(lamp.optString("name",Strings.get(this,"light",id))+"  (ID "+id+")");
    box.setTextColor(Color.WHITE);box.setTextSize(21);box.setPadding(20,8,20,8);box.setMinHeight(128);box.setButtonTintList(android.content.res.ColorStateList.valueOf(Color.rgb(90,220,240)));
    box.setChecked(selected.containsKey(id)&&(!selected.get(id).containsKey("DraftSelected")||selected.get(id).getAsInteger("DraftSelected")==1));box.setFocusable(true);lampRow.addView(box,new LinearLayout.LayoutParams(0,128,4));choices.put(id,box);box.setOnCheckedChangeListener((b,checked)->persistDraft());
@@ -299,10 +487,22 @@ public class LightsActivity extends Activity {
   int hidden=0;for(int id:selected.keySet())if(!choices.containsKey(id))hidden++;
   status.setText(Strings.get(this,"compatible",ids.size())+(hidden>0?Strings.get(this,"hidden",hidden):""));
   if(ids.isEmpty())text(Strings.get(this,"no_lights"),18);
-  Button save=button(SetupStrings.get(this,"save"),this::save);save.setEnabled(!ids.isEmpty());
+  Button save=button(SetupStrings.get(this,trialAvailable()?"trial_run":"save"),this::save);save.setEnabled(!ids.isEmpty());
   button(Strings.get(this,"back"),this::back);
   if(!choices.isEmpty())choices.values().iterator().next().requestFocus();
  }
+ private boolean switchingNativeBridge(){
+  return nativeMacAtLoad!=null&&!nativeMacAtLoad.isEmpty()&&!nativeMacAtLoad.equals(bridgeMac);
+ }
+
+ private boolean trialAvailable(){
+  return nativeBridgeDiagnostic&&!directBridgeSetup()&&switchingNativeBridge();
+ }
+
+ private boolean trialPending(){
+  return getSharedPreferences("native_setup_recovery",0).getBoolean("bridge_trial",false);
+ }
+
  private void save() {
   persistDraft();
   Set<Integer> desired=new LinkedHashSet<>();for(Map.Entry<Integer,ContentValues> e:initial.entrySet())if(!e.getValue().containsKey("DraftSelected")||e.getValue().getAsInteger("DraftSelected")==1)desired.add(e.getKey());
@@ -310,38 +510,153 @@ public class LightsActivity extends Activity {
   if(desired.size()>10){status.setText(Strings.get(this,"too_many"));return;}
   if(desired.isEmpty()){status.setText(SetupStrings.get(this,"choose"));return;}
   if(clientKey==null||clientKey.isEmpty()){status.setText(SetupStrings.get(this,"pair_needed"));return;}
-  if(nativeMacAtLoad!=null&&!nativeMacAtLoad.isEmpty()&&!nativeMacAtLoad.equals(bridgeMac)){String id=Diagnostics.id();Diagnostics.event(id,"setup.switch.blocked","reason=native_cache_unverified");String message=FeatureStrings.get(this,"switch_blocked");status.setText(message);new AlertDialog.Builder(this).setMessage(message+"\n"+Strings.get(this,"operation_failed",id)).setPositiveButton("OK",null).show();return;}
+  if(switchingNativeBridge()&&!trialAvailable()){String id=Diagnostics.id();Diagnostics.event(id,"setup.switch.blocked","reason=native_cache_unverified");String message=FeatureStrings.get(this,"switch_blocked");status.setText(message);new AlertDialog.Builder(this).setMessage(message+"\n"+Strings.get(this,"operation_failed",id)).setPositiveButton("OK",null).show();return;}
   Map<Integer,ContentValues> rows=new LinkedHashMap<>();for(int id:desired){ContentValues row=initial.containsKey(id)?new ContentValues(initial.get(id)):new ContentValues();row.remove("DraftSelected");row.put("LampID",id);if(positions.containsKey(id)){row.put("Angle",positions.get(id));row.put("Brightness",brightness.get(id).getSelectedItemPosition()+1);}if(!row.containsKey("Placement"))row.put("Placement",1);row.put("ConfigureStatus",1);rows.put(id,row);}
-  if(!UiStatus.paired(this)){
-   startTvPairing(()->writeConfiguration(rows,true));
+  if(trialAvailable()){
+   if(!UiStatus.paired(this)){
+    status.setText(SetupStrings.get(this,"trial_pair_tv_first"));
+    return;
+   }
+   AlertDialog dialog=new AlertDialog.Builder(this).setTitle(SetupStrings.get(this,"trial_run"))
+       .setMessage(String.format(SetupStrings.get(this,"trial_confirm"),host))
+       .setNegativeButton(android.R.string.cancel,null)
+       .setPositiveButton(SetupStrings.get(this,"trial_run"),(d,w)->writeConfiguration(rows,false,true))
+       .create();
+   dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus());
+   dialog.show();
    return;
   }
-  writeConfiguration(rows,false);
+  if(!UiStatus.paired(this)){
+   startTvPairing(()->writeConfiguration(rows,true,false));
+   return;
+  }
+  writeConfiguration(rows,false,false);
  }
- private void recover(){task(Strings.get(this,"saving"),()->{SharedPreferences recovery=getSharedPreferences("native_setup_recovery",0);JSONObject snapshot=new JSONObject(recovery.getString("snapshot",""));if(snapshot.has("reset_tv_api")){JSONObject api=snapshot.getJSONObject("reset_tv_api");SharedPreferences.Editor restored=getSharedPreferences(TvApiClient.PREFS,0).edit();for(String field:new String[]{"user","password","certificate","host"})restored.putString(field,api.getString(field));if(!restored.commit())throw new IOException("TV API restoration failed");}try(NativeLink link=new NativeLink(this)){new TvApiClient(this).setPower(false,()->NativeLink.notifyService(this,false));link.awaitFree();link.restore(snapshot);boolean on="On".equals(snapshot.getString("power"));new TvApiClient(this).setPower(on,()->NativeLink.notifyService(this,on));if(!recovery.edit().clear().commit())throw new IOException("Recovery marker");}ui(()->{connectionScreen();status.setText(SetupStrings.get(this,"restored"));});});}
- private void writeConfiguration(Map<Integer,ContentValues> rows,boolean newlyPaired){
+ private static String diagnosticIp(String ip){
+  return ip!=null&&ip.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}")?ip:"unknown";
+ }
+
+ private boolean canRestoreTrial(JSONObject snapshot)throws JSONException{
+  JSONArray bridges=snapshot.getJSONArray("bridge");
+  String previousIp=diagnosticIp(snapshot.optString("ip"));
+  snapshot.getJSONArray("groups");
+  return bridges.length()==1
+      &&nativeMacAtLoad.equals(normalize(bridges.getJSONObject(0).optString("MacAddr")))
+      &&snapshot.getJSONArray("lamps").length()>0
+      &&!snapshot.isNull("user")&&!snapshot.optString("user").isEmpty()
+      &&!snapshot.isNull("key")&&!snapshot.optString("key").isEmpty()
+      &&!"unknown".equals(previousIp)&&!previousIp.equals(host)
+      &&"Off".equals(snapshot.optString("power"));
+ }
+
+ private void restoreSnapshot(NativeLink link,TvApiClient api,JSONObject snapshot)throws Exception{
+  api.setPower(false,()->NativeLink.notifyService(this,false));
+  link.awaitFree();
+  link.restore(snapshot);
+  if(snapshot.optBoolean("bridge_trial")){
+   link.verifyTrialRestore(snapshot);
+   if(!"Off".equals(api.getPower())||"true".equals(UiStatus.nativeActiveValue()))
+    throw new IOException("Native synchronization did not stop");
+   Diagnostics.event(diagnosticId.get(),"setup.trial.restore.verified",
+       "restored_ip="+diagnosticIp(snapshot.optString("ip"))+" power=Off");
+  }else{
+   boolean on="On".equals(snapshot.getString("power"));
+   api.setPower(on,()->NativeLink.notifyService(this,on));
+  }
+ }
+
+ private void recover(){
+  task(Strings.get(this,"saving"),()->{
+   SharedPreferences recovery=getSharedPreferences("native_setup_recovery",0);
+   JSONObject snapshot=new JSONObject(recovery.getString("snapshot",""));
+   if(snapshot.has("reset_tv_api")){
+    JSONObject api=snapshot.getJSONObject("reset_tv_api");
+    SharedPreferences.Editor restored=getSharedPreferences(TvApiClient.PREFS,0).edit();
+    for(String field:new String[]{"user","password","certificate","host"})restored.putString(field,api.getString(field));
+    if(!restored.commit())throw new IOException("TV API restoration failed");
+   }
+   try(NativeLink link=new NativeLink(this)){
+    restoreSnapshot(link,new TvApiClient(this),snapshot);
+    if(!recovery.edit().clear().commit())throw new IOException("Recovery marker");
+   }
+   boolean trial=snapshot.optBoolean("bridge_trial");
+   ui(()->{
+    connectionScreen();
+    String restored=SetupStrings.get(this,trial?"trial_restored":"restored");
+    status.setText(restored);
+    if(trial)new AlertDialog.Builder(this).setMessage(restored).setPositiveButton("OK",null).show();
+   });
+  });
+ }
+
+ private void writeConfiguration(Map<Integer,ContentValues> rows,boolean newlyPaired,boolean trial){
   for(CheckBox box:choices.values())box.setEnabled(false);
   task(Strings.get(this,"saving"),()->{
    SharedPreferences recovery=getSharedPreferences("native_setup_recovery",0);JSONObject snapshot=null;
    try(NativeLink link=new NativeLink(this)){
     if(recovery.contains("snapshot"))throw new IOException("Recovery required");
+    if(trial&&(!trialAvailable()||RootSyncService.sessionActive()||RootRecovery.pending(this)||RootSessionGate.busy())){
+     throw new IOException("Bridge trial unavailable while synchronization is running");
+    }
     checkBridge(host,bridgeMac);boolean initialMatch=tvMac().equals(nativeMacAtLoad)&&readSelection().equals(nativeRowsAtLoad);Diagnostics.event(diagnosticId.get(),"setup.baseline.checked","matches="+initialMatch+" switching="+!bridgeMac.equals(nativeMacAtLoad));if(!initialMatch)throw new IOException("Native configuration changed");
     TvApiClient api=new TvApiClient(this);String power=api.getPower();if(!"On".equals(power)&&!"Off".equals(power))throw new IOException("Unknown power state");
+    if(!"Off".equals(power)||"true".equals(UiStatus.nativeActiveValue())){
+     Diagnostics.event(diagnosticId.get(),"setup.blocked","reason=native_sync_not_stopped");
+     ui(()->new AlertDialog.Builder(this).setMessage(FeatureStrings.get(this,"native_setup_stop_first"))
+         .setPositiveButton("OK",null).show());
+     return;
+    }
     snapshot=link.snapshot(power);
-    if(!nativeMacAtLoad.isEmpty()&&!snapshot.isNull("user")&&!snapshot.isNull("key")){
+    if(trial){
+     if(!canRestoreTrial(snapshot)){
+      Diagnostics.event(diagnosticId.get(),"setup.trial.blocked","reason=incomplete_original_configuration");
+      ui(()->status.setText(SetupStrings.get(this,"trial_backup_unavailable")));
+      return;
+     }
+     snapshot.put("bridge_trial",true);
+    }
+    if(!trial&&!nativeMacAtLoad.isEmpty()&&!snapshot.isNull("user")&&!snapshot.isNull("key")){
      SharedPreferences profiles=getSharedPreferences("bridge_profiles",0);JSONObject oldProfile=new JSONObject(profiles.getString(nativeMacAtLoad,"{}"));JSONArray savedRows=new JSONArray();for(ContentValues oldRow:nativeRowsAtLoad.values()){JSONObject entry=new JSONObject();for(String column:COLUMNS)entry.put(column,oldRow.getAsInteger(column));savedRows.put(entry);}oldProfile.put("token",snapshot.getString("user")).put("clientkey",snapshot.getString("key")).put("host",snapshot.optString("ip","")).put("lamps",savedRows);if(!profiles.edit().putString(nativeMacAtLoad,oldProfile.toString()).commit())throw new IOException("Previous profile backup failed");
     }
-    if(!recovery.edit().putString("snapshot",snapshot.toString()).commit())throw new IOException("Backup failed");
+    String backup=snapshot.toString();
+    if(!recovery.edit().putString("snapshot",backup).putBoolean("bridge_trial",trial).commit()
+       ||!backup.equals(recovery.getString("snapshot",null)))throw new IOException("Backup failed");
+    if(trial)Diagnostics.event(diagnosticId.get(),"setup.trial.backup.ok",
+        "previous_ip="+snapshot.getString("ip")+" target_ip="+host+" target_mac="+bridgeMac);
     try{
      Diagnostics.event(diagnosticId.get(),"setup.native.stop.begin","");api.setPower(false,()->NativeLink.notifyService(this,false));
+     long earliestStart=android.os.SystemClock.elapsedRealtime()+5000;
      link.awaitFree();Diagnostics.event(diagnosticId.get(),"setup.native.stop.free","");
      link.clear("HueLampsInfo");link.clear("HueGroupInfo");link.clear("HueBridgeInfo");
      link.insert("HueBridgeInfo",new JSONObject().put("MacAddr",bridgeMac));link.credentials(bridgeMac,token,clientKey,host);Diagnostics.event(diagnosticId.get(),"setup.credentials.readback.verified","address_match=true credentials_match=true");
      for(ContentValues row:rows.values()){JSONObject value=new JSONObject();for(String key:row.keySet())value.put(key,row.getAsInteger(key));link.insert("HueLampsInfo",value);}
      if(!readSelection().equals(rows))throw new IOException("Configuration verification failed");
-     api.setPower(true,()->NativeLink.notifyService(this,true));
+     // LinkService can report an idle bridge before HueService registers its
+     // settings observer. Allow a cold service to initialize before the On write.
+     long wait=earliestStart-android.os.SystemClock.elapsedRealtime();
+     if(wait>0){
+      Diagnostics.event(diagnosticId.get(),"setup.native.start.settle","wait_ms="+wait);
+      Thread.sleep(wait);
+     }
+     api.setPower(true);
      final String checkId=diagnosticId.get();Diagnostics.event(checkId,"setup.native.identity.watch.begin","");
-     BridgeSwitchGuard.verify(new BridgeSwitchGuard.Probe(){public String address()throws Exception{return link.call(10);}public String identity()throws Exception{return tvMac();}public void pause(long millis)throws Exception{Thread.sleep(millis);}public void event(int attempt,boolean addressMatch,boolean identityMatch){Diagnostics.event(checkId,"setup.native.identity.watch","attempt="+attempt+" address_match="+addressMatch+" identity_match="+identityMatch);}},host,bridgeMac);
+     BridgeSwitchGuard.verify(new BridgeSwitchGuard.Probe(){
+      private String observedAddress,observedMac;
+      public String address()throws Exception{return observedAddress=link.call(10);}
+      public String identity()throws Exception{return observedMac=tvMac();}
+      public void pause(long millis)throws Exception{Thread.sleep(millis);}
+      public void event(int attempt,boolean addressMatch,boolean identityMatch){
+       String detail="attempt="+attempt+" address_match="+addressMatch+" identity_match="+identityMatch;
+       if(trial)detail+=" stored_ip="+diagnosticIp(observedAddress)+" stored_mac="+observedMac;
+       Diagnostics.event(checkId,"setup.native.identity.watch",detail);
+      }
+     },host,bridgeMac);
+     Diagnostics.event(checkId,"setup.native.start.observed","active="+UiStatus.nativeActiveValue());
+     if(trial){
+      Diagnostics.event(checkId,"setup.trial.awaiting_restore","target_ip="+host);
+      ui(this::connectionScreen);
+      return;
+     }
      JSONObject profile=new JSONObject(getSharedPreferences("bridge_profiles",0).getString(bridgeMac,"{}"));JSONArray savedRows=new JSONArray();for(ContentValues row:rows.values()){JSONObject entry=new JSONObject();for(String column:COLUMNS)entry.put(column,row.getAsInteger(column));savedRows.put(entry);}profile.put("lamps",savedRows);if(!getSharedPreferences("bridge_profiles",0).edit().putString(bridgeMac,profile.toString()).commit())throw new IOException("Profile save failed");
      if(!recovery.edit().clear().commit())throw new IOException("Commit marker failed");
      initial=readSelection();nativeRowsAtLoad=initial;nativeMacAtLoad=bridgeMac;
@@ -350,7 +665,7 @@ public class LightsActivity extends Activity {
      Diagnostics.event(diagnosticId.get(),"setup.commit.ok","lamps="+rows.size());ui(()->{String message=(newlyPaired?SetupStrings.get(this,"tv_qr_success")+"\n":"")+SetupStrings.get(this,"saved");status.setText(message);new AlertDialog.Builder(this).setMessage(message).setPositiveButton("OK",(d,w)->connectionScreen()).show();});
     }catch(Exception e){
      Diagnostics.error(diagnosticId.get(),"setup.commit.failed",e);
-     try{Diagnostics.event(diagnosticId.get(),"setup.rollback.begin","identity_mismatch="+(e instanceof BridgeSwitchGuard.Mismatch));api.setPower(false,()->NativeLink.notifyService(this,false));link.awaitFree();link.restore(snapshot);boolean on="On".equals(snapshot.getString("power"));api.setPower(on,()->NativeLink.notifyService(this,on));if(!recovery.edit().clear().commit())throw new IOException("Rollback marker");Diagnostics.event(diagnosticId.get(),"setup.rollback.complete","");String id=diagnosticId.get();boolean mismatch=e instanceof BridgeSwitchGuard.Mismatch;ui(()->{String message=mismatch?FeatureStrings.get(this,"switch_mismatch"):SetupStrings.get(this,"failed_restored")+id;status.setText(message);if(mismatch)new AlertDialog.Builder(this).setMessage(message+"\n"+Strings.get(this,"operation_failed",id)).setPositiveButton("OK",null).show();});}
+     try{Diagnostics.event(diagnosticId.get(),"setup.rollback.begin","identity_mismatch="+(e instanceof BridgeSwitchGuard.Mismatch));restoreSnapshot(link,api,snapshot);if(!recovery.edit().clear().commit())throw new IOException("Rollback marker");Diagnostics.event(diagnosticId.get(),"setup.rollback.complete","");String id=diagnosticId.get();boolean mismatch=e instanceof BridgeSwitchGuard.Mismatch;ui(()->{String message=mismatch?FeatureStrings.get(this,"switch_mismatch"):SetupStrings.get(this,"failed_restored")+id;status.setText(message);if(mismatch)new AlertDialog.Builder(this).setMessage(message+"\n"+Strings.get(this,"operation_failed",id)).setPositiveButton("OK",null).show();});}
      catch(Exception rollback){Diagnostics.error(diagnosticId.get(),"setup.rollback.failed",rollback);String id=diagnosticId.get();ui(()->{connectionScreen();status.setText(SetupStrings.get(this,"recovery")+id);});}
     }
    }finally{ui(()->{for(CheckBox box:choices.values())box.setEnabled(true);});}
@@ -376,9 +691,32 @@ public class LightsActivity extends Activity {
   };
   try{nsd.discoverServices("_hue._tcp.",NsdManager.PROTOCOL_DNS_SD,discovery);countdown("discovery_wait",android.os.SystemClock.elapsedRealtime()+BRIDGE_WAIT_MS,()->{if(discovery!=null){stopDiscovery();if(!busy)status.setText(Strings.get(this,"search_done"));}});}catch(RuntimeException e){Diagnostics.error(discoveryId,"bridge.discovery.error",e);stopDiscovery();status.setText(Strings.get(this,"search_unavailable"));}
  }
+ private void updateDiscoveredDetails(String host,JSONObject info,String mac){
+  String name=info.optString("name",mac);
+  String model=info.optString("modelid");
+  String id=normalize(info.optString("bridgeid"));
+  String detail=name+(model.isEmpty()?"":" · "+model)+(id.isEmpty()?"":" · Bridge ID: "+id)+" · MAC: "+mac;
+  ui(()->{
+   if(!discoveredHosts.contains(host))return;
+   addDiscoveredBridge(discoveryGeneration,detail,host,mac);
+  });
+ }
+
+ private static boolean advertisedMatches(SavedBridge saved,String advertised){
+  String identity=normalize(advertised);
+  if(saved==null)return false;
+  if(identity.equals(saved.mac)||(!saved.id.isEmpty()&&identity.equals(saved.id)))return true;
+  return advertised.matches("(?i)Hue Bridge - [0-9a-f]{6}")
+      &&saved.mac.endsWith(advertised.substring(advertised.length()-6).toLowerCase(Locale.ROOT));
+ }
+
  private void resolveNext(int generation){if(resolving||resolveQueue.isEmpty()||generation!=discoveryGeneration||discovery==null)return;resolving=true;NsdServiceInfo service=resolveQueue.remove();try{nsd.resolveService(service,new NsdManager.ResolveListener(){
   public void onResolveFailed(NsdServiceInfo s,int code){Diagnostics.event(discoveryId,"bridge.discovery.resolve.failed","code="+code);ui(()->{if(generation!=discoveryGeneration)return;resolving=false;resolveNext(generation);});}
-  public void onServiceResolved(NsdServiceInfo s){Diagnostics.event(discoveryId,"bridge.discovery.resolved","has_address="+(s.getHost()!=null)+" port="+s.getPort());ui(()->{if(generation!=discoveryGeneration)return;resolving=false;resolveNext(generation);if(s.getHost()==null)return;String ip=s.getHost().getHostAddress();String advertisedId=s.getServiceName();byte[] bridgeId=s.getAttributes().get("bridgeid");if(bridgeId!=null)advertisedId=new String(bridgeId,java.nio.charset.StandardCharsets.UTF_8);addDiscoveredBridge(generation,s.getServiceName(),ip,advertisedId);worker.execute(()->{try{JSONObject info=(JSONObject)request(ip,"/api/config",null);String mac=normalize(info.optString("mac"));if(mac.length()!=12)return;String name=info.optString("name",s.getServiceName());String model=info.optString("modelid","");String configBridgeId=normalize(info.optString("bridgeid"));String detail=name+(model.isEmpty()?"":" · "+model)+(configBridgeId.isEmpty()?"":" · Bridge ID: "+configBridgeId)+" · MAC: "+mac;ui(()->addDiscoveredBridge(generation,detail,ip,mac));}catch(Exception e){Diagnostics.error(discoveryId,"bridge.discovery.candidate.error",e);}});});}
+  public void onServiceResolved(NsdServiceInfo s){Diagnostics.event(discoveryId,"bridge.discovery.resolved","has_address="+(s.getHost()!=null)+" port="+s.getPort());ui(()->{if(generation!=discoveryGeneration)return;resolving=false;resolveNext(generation);if(s.getHost()==null)return;String ip=s.getHost().getHostAddress();String advertisedId=s.getServiceName();byte[] bridgeId=s.getAttributes().get("bridgeid");if(bridgeId!=null)advertisedId=new String(bridgeId,java.nio.charset.StandardCharsets.UTF_8);SavedBridge saved=savedBridgeAt(ip);
+  if(advertisedMatches(saved,advertisedId)||advertisedMatches(saved,s.getServiceName()))
+   addDiscoveredBridge(generation,saved.details()+" · "+FeatureStrings.get(LightsActivity.this,"stored"),ip,advertisedId);
+  else addDiscoveredBridge(generation,s.getServiceName(),ip,advertisedId);
+  worker.execute(()->{try{JSONObject info=(JSONObject)request(ip,"/api/config",null);String mac=normalize(info.optString("mac"));if(mac.length()!=12)return;String name=info.optString("name",s.getServiceName());String model=info.optString("modelid","");String configBridgeId=normalize(info.optString("bridgeid"));String detail=name+(model.isEmpty()?"":" · "+model)+(configBridgeId.isEmpty()?"":" · Bridge ID: "+configBridgeId)+" · MAC: "+mac;ui(()->addDiscoveredBridge(generation,detail,ip,mac));}catch(Exception e){Diagnostics.error(discoveryId,"bridge.discovery.candidate.error",e);}});});}
  });}catch(RuntimeException e){resolving=false;Diagnostics.error(discoveryId,"bridge.discovery.resolve.error",e);resolveNext(generation);}}
  private void addDiscoveredBridge(int generation,String name,String ip,String id){if(generation!=discoveryGeneration||bridgeAdapter==null||hostInput==null)return;int index=discoveredIds.indexOf(id);if(index<0)index=discoveredHosts.indexOf(ip);String label=name+" · "+ip;if(index<0){discoveredIds.add(id);discoveredHosts.add(ip);bridgeAdapter.add(label);Diagnostics.event(discoveryId,"bridge.discovery.candidate.added","count="+discoveredHosts.size());}else{discoveredIds.set(index,id);discoveredHosts.set(index,ip);String old=bridgeAdapter.getItem(index);if(!label.equals(old)){bridgeAdapter.remove(old);bridgeAdapter.insert(label,index);}}saveDiscoveredBridges();refreshPairStatus();}
  private void saveDiscoveredBridges(){

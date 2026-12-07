@@ -33,7 +33,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class BackupActivity extends Activity {
- private static final String PATH=Environment.DIRECTORY_DOWNLOADS+"/Ambilight+HUE/";
+ private static final String PATH=Environment.DIRECTORY_DOWNLOADS+"/Ambilight+HUE/Backup/";
  private static final String EXT=".ambihue";
  private static final int OPEN=1,CREATE=2;
  private final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -51,7 +51,7 @@ public final class BackupActivity extends Activity {
 
  private void showMenu(){
   buttons.clear();
-  LinearLayout panel=new LinearLayout(this);
+  LinearLayout panel=new MenuLayout(this);
   panel.setOrientation(LinearLayout.VERTICAL);
   panel.setPadding(48,32,48,32);
   panel.setBackgroundColor(Color.rgb(25,38,65));
@@ -190,7 +190,7 @@ public final class BackupActivity extends Activity {
    String path=MediaStore.MediaColumns.RELATIVE_PATH;
    String name=MediaStore.MediaColumns.DISPLAY_NAME;
    try(Cursor cursor=getContentResolver().query(downloads,new String[]{"_id",name},
-       path+"=? AND "+name+" LIKE ?",new String[]{PATH,"%"+EXT},MediaStore.MediaColumns.DATE_ADDED+" DESC")){
+       "("+path+"=? OR "+path+"=?) AND "+name+" LIKE ?",new String[]{PATH,Environment.DIRECTORY_DOWNLOADS+"/Ambilight+HUE/","%"+EXT},MediaStore.MediaColumns.DATE_ADDED+" DESC")){
     while(cursor!=null&&cursor.moveToNext()){
      files.add(android.content.ContentUris.withAppendedId(downloads,cursor.getLong(0)));
      labels.add(cursor.getString(1));

@@ -36,13 +36,14 @@ final class HueEntertainmentApi implements EntertainmentLease.Bridge {
   } finally {c.disconnect();}
  }
  JSONArray areas() throws Exception {return request("GET",BASE,null).getJSONArray("data");}
- void verifyBridge(String bridgeId)throws Exception{
+ JSONObject verifyBridge(String bridgeId)throws Exception{
   String expected=bridgeId==null?"":bridgeId.replace(":","").toLowerCase(Locale.ROOT);
   if(!expected.matches("[0-9a-f]{12}|[0-9a-f]{16}"))throw new IOException("Invalid stored Bridge identity");
   JSONObject config=request("GET","/api/config",null);
   String mac=config.optString("mac").replace(":","").toLowerCase(Locale.ROOT);
   String id=config.optString("bridgeid").replace(":","").toLowerCase(Locale.ROOT);
   if(!expected.equals(mac)&&!expected.equals(id))throw new IOException("Recovery belongs to a different Bridge");
+  return config;
  }
  void verifyMapping(String areaId,List<RootSyncCore.Lamp> lamps,EntertainmentMapping.Entry[] mapping)throws Exception {
   JSONArray areaData=request("GET",BASE+"/"+areaId(areaId),null).getJSONArray("data");

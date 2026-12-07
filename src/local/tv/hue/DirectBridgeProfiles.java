@@ -14,7 +14,24 @@ final class DirectBridgeProfiles {
  static final class Profile {
   final String mac,host,name,token,client;
   Profile(String mac,String host,String name,String token,String client){this.mac=mac;this.host=host;this.name=name;this.token=token;this.client=client;}
-  String label(){return name+" · "+host+" · "+mac;}
+  String label(Context context){
+   SharedPreferences discovery=context.getSharedPreferences("hue_bridge",0);
+   try{
+    JSONObject paired=new JSONObject(context.getSharedPreferences("bridge_profiles",0).getString(mac,"{}"));
+    JSONObject observed=new JSONObject(discovery.getString("identity_"+mac,"{}"));
+    String model=observed.optString("model",paired.optString("model"));
+    String id=observed.optString("bridge_id",paired.optString("bridge_id"));
+    org.json.JSONArray rows=new org.json.JSONArray(discovery.getString("discovery_results","[]"));
+    for(int i=0;i<rows.length();i++){
+     JSONObject row=rows.getJSONObject(i);
+     if(host.equals(row.optString("host"))&&mac.equals(mac(row.optString("id")))){
+      String label=row.optString("label");
+      if(label.contains("Bridge ID:")&&label.contains("MAC:"))return label;
+     }
+    }
+    return name+(model.isEmpty()?"":" · "+model)+" · "+host+(id.isEmpty()?"":" · ID "+id)+" · MAC "+mac;
+   }catch(org.json.JSONException problem){return name+" · "+host+" · MAC "+mac;}
+  }
  }
  static SharedPreferences current(Context c){return c.getSharedPreferences(PREFS,0);}
  static String mac(String value){return value==null?"":value.replace(":","").toLowerCase(Locale.ROOT);}
@@ -39,6 +56,13 @@ final class DirectBridgeProfiles {
    if(v!=null&&!values.containsKey(v.mac))values.put(v.mac,v);
   }catch(Exception ignored){}
   return new ArrayList<>(values.values());
+ }
+ static boolean cacheIdentity(Context context,String mac,JSONObject info)throws org.json.JSONException{
+  SharedPreferences data=context.getSharedPreferences("hue_bridge",0);
+  String key="identity_"+mac;
+  String observed=new JSONObject().put("model",info.optString("modelid"))
+      .put("bridge_id",mac(info.optString("bridgeid"))).toString();
+  return !observed.equals(data.getString(key,""))&&data.edit().putString(key,observed).commit();
  }
  static void save(Context c,Profile v)throws Exception{
   if(v==null)throw new IllegalArgumentException("Invalid profile");

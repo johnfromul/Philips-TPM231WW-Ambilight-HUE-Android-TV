@@ -19,7 +19,7 @@ public final class RootRecoveryActivity extends Activity {
  @Override public void onCreate(Bundle state){
   super.onCreate(state);
   getWindow().getDecorView().setBackgroundColor(Color.rgb(25,38,65));
-  LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setGravity(Gravity.CENTER);panel.setPadding(64,48,64,48);panel.setBackgroundColor(Color.rgb(25,38,65));
+  LinearLayout panel=new MenuLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setGravity(Gravity.CENTER);panel.setPadding(64,48,64,48);panel.setBackgroundColor(Color.rgb(25,38,65));
   TextView title=new TextView(this);title.setText(DirectText.get(this,"recovery_title"));title.setTextSize(28);title.setTextColor(Color.WHITE);panel.addView(title);
   TextView body=new TextView(this);body.setText(DirectText.get(this,"recovery_help"));body.setTextSize(18);body.setTextColor(Color.WHITE);body.setPadding(0,24,0,24);panel.addView(body);
   status=new TextView(this);status.setTextColor(Color.WHITE);status.setTextSize(17);panel.addView(status);

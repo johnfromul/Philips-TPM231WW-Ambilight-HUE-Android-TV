@@ -58,13 +58,16 @@ final class TvApiClient {
    session.setSoTimeout(budget(readTimeout));session.setEnabledProtocols(new String[]{"TLSv1.2"});trace("tls.handshake.begin");session.startHandshake();trace("tls.handshake.ok");
   }catch(Exception e){raw.close();throw e;}
  }
+ void setPower(boolean on)throws Exception {setPower(on,null);}
+
  void setPower(boolean on,Runnable notifyService) throws Exception {
   deadline=android.os.SystemClock.elapsedRealtime()+30000;
   try {
    PowerController.apply(new PowerController.Transport(){
     public void write(boolean value)throws Exception {exchange("POST",new JSONObject().put("power",value?"On":"Off").toString());}
     public String read()throws Exception {return getPower();}
-    public void notifyService(boolean value){notifyService.run();}
+    public boolean hasNativeNotification(){return notifyService!=null;}
+    public void notifyService(boolean value){if(notifyService!=null)notifyService.run();}
     public void pause()throws Exception {budget(1000);Thread.sleep(Math.min(500,budget(500)));}
     public void event(String stage,String detail){Diagnostics.event(operation,stage,detail);}
     public void failure(String stage,Exception e){Diagnostics.error(operation,stage,e);}

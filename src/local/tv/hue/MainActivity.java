@@ -1,7 +1,6 @@
 package local.tv.hue;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.graphics.Color;
@@ -13,14 +12,16 @@ import android.widget.TextView;
 public class MainActivity extends Activity {
  private String initialLanguage;
  @Override protected void attachBaseContext(android.content.Context base){initialLanguage=base.getSharedPreferences("app_language",0).getString("language","");super.attachBaseContext(AppLanguage.wrap(base));}
- private TextView status,deviceDetails;
- private String deviceFirmware,deviceModel,deviceUnavailable;
- private TextView stateSummary;private Button onButton,offButton;private long statusGeneration;
+ static final String OPEN_WIZARD="open_native_wizard";
+ private TextView status;
+ private MainMenuFooter footer;
+ private TextView stateSummary;private Button onButton,offButton,setupButton;
+ private TextView setupHint;private long statusGeneration;
  private boolean statusReading;
  private String previousSyncState="";
  private int focusedButton;
  private final android.os.Handler refreshHandler=new android.os.Handler(android.os.Looper.getMainLooper());
- private final Runnable refreshTick=new Runnable(){public void run(){refreshDeviceDetails();refreshStatus();refreshHandler.postDelayed(this,5000);}};
+ private final Runnable refreshTick=new Runnable(){public void run(){refreshStatus();refreshHandler.postDelayed(this,5000);}};
  private boolean busy;
  private static final int WIZARD_REQUEST=104;
  private String wizardPriorPower="";
@@ -29,127 +30,82 @@ public class MainActivity extends Activity {
  private final java.util.concurrent.ExecutorService statusWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
  @Override public void onCreate(Bundle state) {
   super.onCreate(state);
-  focusedButton=state==null?(getSharedPreferences("hue_bridge",0).getString("configured_mac","").isEmpty()?2:0):state.getInt("focused_button",0);
+  focusedButton=state==null?0:state.getInt("focused_button",0);
   wizardPriorPower=state==null?"":state.getString("wizard_prior_power","");
   Diagnostics.init(this);
   String installedVersion="unknown";
   try{installedVersion=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}
   catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
   Diagnostics.event("lifecycle","create","version="+installedVersion+" sdk="+android.os.Build.VERSION.SDK_INT);
-  LinearLayout panel=new LinearLayout(this);
+  LinearLayout panel=new MenuLayout(this);
   panel.setOrientation(LinearLayout.VERTICAL);
   panel.setGravity(android.view.Gravity.CENTER);
   panel.setPadding(60,24,60,24);
   panel.setBackgroundColor(Color.rgb(25,38,65));
   TextView title=new TextView(this);
-  String appTitle="Ambilight + Hue";
-  android.text.SpannableString heading=new android.text.SpannableString(
-    appTitle+" ("+FeatureStrings.get(this,"native_mode")+")");
-  heading.setSpan(new android.text.style.RelativeSizeSpan(0.65f),appTitle.length()+1,
-    heading.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-  title.setText(heading);
-  title.setTextSize(30);
+  String appTitle="Ambilight + Hue · "+DirectText.get(this,"native_mode");
+  title.setText(appTitle);
+  title.setTextSize(26);
   title.setTextColor(Color.WHITE);
   panel.addView(title);
-  String lang=getResources().getConfiguration().locale.getLanguage();
-  String label="cs".equals(lang)?"Jazyk":"de".equals(lang)?"Sprache":"fr".equals(lang)?"Langue":"es".equals(lang)?"Idioma":"pl".equals(lang)?"Język":"Language";
-  android.widget.Spinner languagePicker=new android.widget.Spinner(this);
-  String[] codes={"","cs","en","de","fr","es","pl"};String system="cs".equals(lang)?"Podle systému":"de".equals(lang)?"Systemsprache":"fr".equals(lang)?"Langue du système":"es".equals(lang)?"Idioma del sistema":"pl".equals(lang)?"Język systemowy":"System language";String[] names={system,"Čeština","English","Deutsch","Français","Español","Polski"};
-  languagePicker.setAdapter(new android.widget.ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,names){@Override public android.view.View getView(int position,android.view.View convert,android.view.ViewGroup parent){TextView view=(TextView)super.getView(position,convert,parent);view.setText(label+": "+names[position]+"  ▾");view.setTextColor(Color.WHITE);view.setGravity(android.view.Gravity.CENTER);return view;}});
-  MenuStyle.apply(languagePicker);
-  String selected=getSharedPreferences("app_language",0).getString("language","");int choice=0;for(int i=0;i<codes.length;i++)if(codes[i].equals(selected))choice=i;
-  languagePicker.setSelection(choice);
-  languagePicker.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onNothingSelected(android.widget.AdapterView<?> p){} public void onItemSelected(android.widget.AdapterView<?> p,android.view.View v,int pos,long id){String current=getSharedPreferences("app_language",0).getString("language","");if(!codes[pos].equals(current)){getSharedPreferences("app_language",0).edit().putString("language",codes[pos]).apply();initialLanguage=codes[pos];recreate();}}});
+  TextView intro=new TextView(this);
+  intro.setTextColor(Color.WHITE);intro.setText(DirectText.get(this,"native_intro"));panel.addView(intro);
   stateSummary=new TextView(this);stateSummary.setTextColor(Color.WHITE);stateSummary.setTextSize(17);panel.addView(stateSummary);
   TextView description=new TextView(this);
   description.setText(Strings.get(this,"restore"));
   description.setTextColor(Color.LTGRAY); description.setTextSize(18);
   description.setPadding(0,12,0,24); panel.addView(description);
-  LinearLayout grid=new LinearLayout(this);grid.setOrientation(LinearLayout.VERTICAL);panel.addView(grid,new LinearLayout.LayoutParams(-1,-2));
-  LinearLayout topRow=new LinearLayout(this);LinearLayout bottomRow=new LinearLayout(this);grid.addView(topRow);grid.addView(bottomRow);
+  LinearLayout grid=new MenuLayout(this);grid.setOrientation(LinearLayout.VERTICAL);panel.addView(grid,new LinearLayout.LayoutParams(-1,-2));
+  LinearLayout topRow=new MenuLayout(this);LinearLayout bottomRow=new MenuLayout(this);grid.addView(topRow);grid.addView(bottomRow);
   Button on=button(topRow,Strings.get(this,"on"));
   onButton=on;
   on.setOnClickListener(v -> sync(true));
   Button off=button(topRow,Strings.get(this,"off"));
   offButton=off;
   off.setOnClickListener(v -> sync(false));
-  Button setup=button(bottomRow,SetupStrings.get(this,"setup"));
+  Button setup=setupButton=button(bottomRow,SetupStrings.get(this,"setup"));
+  setup.setEnabled(!UiStatus.paired(this));
   setup.setOnClickListener(v -> {if(directBusy()){status.setText(DirectText.get(this,"busy"));return;}focusedButton=2;startActivity(new Intent(this,LightsActivity.class));});
-  button(bottomRow,FeatureStrings.get(this,"advanced")).setOnClickListener(v->{focusedButton=3;advanced();});
-  LinearLayout languageRow=new LinearLayout(this);languageRow.setGravity(android.view.Gravity.CENTER);languageRow.setPadding(0,16,0,0);languageRow.addView(languagePicker,new LinearLayout.LayoutParams(720,80));panel.addView(languageRow);
+  button(bottomRow,Strings.get(this,"back")).setOnClickListener(v->finish());
+  setupHint=new TextView(this);
+  setupHint.setText("ⓘ "+FeatureStrings.get(this,"native_setup_stop_first"));
+  setupHint.setTextColor(Color.LTGRAY);
+  setupHint.setVisibility(android.view.View.GONE);
+  panel.addView(setupHint);
   status=new TextView(this); status.setTextColor(Color.WHITE); status.setTextSize(16);
   status.setPadding(0,20,0,0); panel.addView(status);
   android.widget.ScrollView scroll=new android.widget.ScrollView(this);
   scroll.setFillViewport(true); scroll.addView(panel);
-  LinearLayout screen=new LinearLayout(this);screen.setOrientation(LinearLayout.VERTICAL);screen.setBackgroundColor(Color.rgb(25,38,65));
+  LinearLayout screen=new MenuLayout(this);screen.setOrientation(LinearLayout.VERTICAL);screen.setBackgroundColor(Color.rgb(25,38,65));
   screen.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-  String version="";try{version=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
-  TextView credits=new TextView(this);credits.setText("v"+version+"\norfin22 (fromul)\nToengel (https://toengel.net/philipsblog)");
-  credits.setTextColor(Color.LTGRAY);credits.setTextSize(12);credits.setGravity(android.view.Gravity.START);credits.setPadding(24,4,24,12);
-  LinearLayout footer=new LinearLayout(this);footer.setOrientation(LinearLayout.HORIZONTAL);footer.setGravity(android.view.Gravity.BOTTOM);
-  footer.addView(credits,new LinearLayout.LayoutParams(0,-2,1));
-  String firmware=readProperty("ro.odm.tpvision.product.swver");
-  String model=readProperty("persist.sys.set_type");if(model.isEmpty())model=android.os.Build.MODEL;
-  String firmwareLabel="cs".equals(lang)?"Verze firmwaru":"de".equals(lang)?"Firmware-Version":"fr".equals(lang)?"Version du firmware":"es".equals(lang)?"Versión de firmware":"pl".equals(lang)?"Wersja oprogramowania":"Firmware version";
-  String modelLabel="cs".equals(lang)?"Model zařízení":"de".equals(lang)?"Gerätemodell":"fr".equals(lang)?"Modèle":"es".equals(lang)?"Modelo":"pl".equals(lang)?"Model urządzenia":"Device model";
-  String unavailable="cs".equals(lang)?"nedostupné":"de".equals(lang)?"nicht verfügbar":"fr".equals(lang)?"indisponible":"es".equals(lang)?"no disponible":"pl".equals(lang)?"niedostępne":"unavailable";
-  deviceFirmware=firmwareLabel+": "+(firmware.isEmpty()?unavailable:firmware);
-  deviceModel=modelLabel+": "+(model==null||model.isEmpty()?unavailable:model);
-  deviceUnavailable=unavailable;
-  TextView device=deviceDetails=new TextView(this);device.setTextColor(Color.LTGRAY);device.setTextSize(12);device.setGravity(android.view.Gravity.END);device.setPadding(24,4,24,12);
-  refreshDeviceDetails();
-  footer.addView(device,new LinearLayout.LayoutParams(0,-2,1));screen.addView(footer,new LinearLayout.LayoutParams(-1,-2));
+  footer=new MainMenuFooter(this);screen.addView(footer,new LinearLayout.LayoutParams(-1,-2));
   setContentView(screen); restoreMenuFocus();
-  command(getIntent());
+  if(getIntent().getBooleanExtra(OPEN_WIZARD,false)){
+   if(state==null)openNativeWizard();
+  }else command(getIntent());
  }
- private void refreshDeviceDetails(){
-  if(deviceDetails==null)return;
-  String ip=deviceUnavailable,mac=deviceUnavailable;
-  try{
-   android.net.ConnectivityManager connectivity=getSystemService(android.net.ConnectivityManager.class);
-   android.net.LinkProperties links=connectivity.getLinkProperties(connectivity.getActiveNetwork());
-   if(links!=null){
-    for(android.net.LinkAddress link:links.getLinkAddresses()){
-     if(link.getAddress() instanceof java.net.Inet4Address){ip=link.getAddress().getHostAddress();break;}
-    }
-    if(links.getInterfaceName()!=null){
-     java.net.NetworkInterface network=java.net.NetworkInterface.getByName(links.getInterfaceName());
-     byte[] address=network==null?null:network.getHardwareAddress();
-     if(address!=null&&address.length==6){
-      String value=String.format(java.util.Locale.ROOT,"%02X:%02X:%02X:%02X:%02X:%02X",address[0],address[1],address[2],address[3],address[4],address[5]);
-      if(!"02:00:00:00:00:00".equals(value)&&!"00:00:00:00:00:00".equals(value))mac=value;
-     }
-    }
-   }
-  }catch(RuntimeException|java.net.SocketException ignored){}
-  deviceDetails.setText(deviceFirmware+"\n"+deviceModel+"\nIP: "+ip+"  ·  MAC: "+mac);
- }
- private static String readProperty(String key){Process process=null;try{process=new ProcessBuilder("/system/bin/getprop",key).start();if(!process.waitFor(1,java.util.concurrent.TimeUnit.SECONDS))return "";byte[] b=new byte[256];int n=process.getInputStream().read(b);return n<0?"":new String(b,0,n,"UTF-8").trim();}catch(Exception e){return "";}finally{if(process!=null)process.destroy();}}
- private void advanced(){new AlertDialog.Builder(this).setTitle(FeatureStrings.get(this,"advanced")).setItems(new String[]{SetupStrings.get(this,"native_wizard"),AppUpdates.label(this,"check"),SetupStrings.get(this,"backup_menu"),FeatureStrings.get(this,"identity_title"),DirectText.get(this,"option")},(d,item)->{
-  if(item==0)openNativeWizard();
-  else if(item==1)AppUpdates.check(this);
-  else if(item==2)startActivity(new Intent(this,BackupActivity.class));
-  else if(item==3)new AlertDialog.Builder(this).setMessage(FeatureStrings.get(this,"identity")).setPositiveButton("OK",null).show();
-  else startActivity(new Intent(this,RootAreasActivity.class));
- }).setNegativeButton(Strings.get(this,"back"),null).show();}
  private boolean directBusy(){return RootSyncService.sessionActive()||RootSessionGate.busy()||RootRecovery.pending(this);}
  private void openNativeWizard(){
   if(directBusy()){status.setText(DirectText.get(this,"busy"));return;}
   if(busy)return;busy=true;for(Button b:buttons)b.setEnabled(false);
   apiWorker.execute(()->{try{String power=new TvApiClient(this).getPower();if(!"On".equals(power)&&!"Off".equals(power))throw new java.io.IOException("Unknown synchronization state");runOnUiThread(()->{if(isFinishing()||isDestroyed())return;wizardPriorPower=power;busy=false;for(Button b:buttons)b.setEnabled(true);try{startActivityForResult(new Intent().setComponent(new ComponentName("org.droidtv.alhuewizard","org.droidtv.alhuewizard.ALHueWizardActivity")),WIZARD_REQUEST);}catch(RuntimeException e){wizardPriorPower="";status.setText(Strings.get(this,"wizard_missing"));}});}catch(Exception e){String id=Diagnostics.id();Diagnostics.error(id,"wizard.capture.error",e);runOnUiThread(()->{if(isDestroyed())return;busy=false;for(Button b:buttons)b.setEnabled(true);status.setText(Strings.get(this,"request_failed",e.getClass().getSimpleName(),id));});}});
  }
- @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request!=WIZARD_REQUEST||wizardPriorPower.isEmpty())return;String prior=wizardPriorPower;wizardPriorPower="";long token=generation.incrementAndGet();busy=true;for(Button b:buttons)b.setEnabled(false);apiWorker.execute(()->{try{restoreWizardPower(prior,token);for(int seconds:new int[]{3,7,12,20})observer.schedule(()->{if(generation.get()!=token)return;try{restoreWizardPower(prior,token);}catch(Exception e){Diagnostics.error("wizard","wizard.recheck.error",e);}},seconds,java.util.concurrent.TimeUnit.SECONDS);}catch(Exception e){String id=Diagnostics.id();Diagnostics.error(id,"wizard.restore.error",e);runOnUiThread(()->status.setText(Strings.get(this,"request_failed",e.getClass().getSimpleName(),id)));}finally{runOnUiThread(()->{if(isDestroyed())return;busy=false;for(Button b:buttons)b.setEnabled(true);refreshStatus();});}});}
+ @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request!=WIZARD_REQUEST||wizardPriorPower.isEmpty())return;String prior=wizardPriorPower;wizardPriorPower="";long token=generation.incrementAndGet();busy=true;for(Button b:buttons)b.setEnabled(false);apiWorker.execute(()->{try{restoreWizardPower(prior,token);for(int seconds:new int[]{3,7,12,20})observer.schedule(()->{if(generation.get()!=token)return;try{restoreWizardPower(prior,token);}catch(Exception e){Diagnostics.error("wizard","wizard.recheck.error",e);}},seconds,java.util.concurrent.TimeUnit.SECONDS);}catch(Exception e){String id=Diagnostics.id();Diagnostics.error(id,"wizard.restore.error",e);runOnUiThread(()->status.setText(Strings.get(this,"request_failed",e.getClass().getSimpleName(),id)));}finally{runOnUiThread(()->{if(isDestroyed())return;busy=false;for(Button b:buttons)b.setEnabled(true);refreshStatus();if(getIntent().getBooleanExtra(OPEN_WIZARD,false))finish();});}});}
  private void restoreWizardPower(String prior,long token)throws Exception{if(generation.get()!=token)return;TvApiClient api=new TvApiClient(this);String current=api.getPower();if(!prior.equals(current)&&generation.get()==token){String id=Diagnostics.id();Diagnostics.event(id,"wizard.restore.begin","desired="+prior+" observed="+current);api.setPower("On".equals(prior),()->notifyNative("On".equals(prior),id));Diagnostics.event(id,"wizard.restore.complete","desired="+prior);}}
 
  private String directSummary(){String s=RootSyncService.state();if("starting".equals(s))return "\n"+DirectText.get(this,"starting");if("waiting".equals(s))return "\n"+DirectText.get(this,"resume_waiting");if("running".equals(s))return "\n"+DirectText.get(this,"running");if("recovery".equals(s))return "\n"+DirectText.get(this,"recovery");return "";}
- private void refreshStatus(){if(busy||statusReading||isDestroyed())return;statusReading=true;long token=++statusGeneration;statusWorker.execute(()->{String power=FeatureStrings.get(this,"unknown");if(UiStatus.paired(this))try{power=new TvApiClient(this).getPower();}catch(Exception e){Diagnostics.error("status","power.read.failed",e);}String ambilight=FeatureStrings.get(this,"unknown"),ambilightObserved="unknown";if(UiStatus.paired(this))try{String al=new TvApiClient(this).getAmbilightPower();ambilightObserved=al;ambilight="On".equals(al)?"✓ "+FeatureStrings.get(this,"state_on"):"Off".equals(al)?"✕ "+FeatureStrings.get(this,"state_off"):ambilight;}catch(Exception e){Diagnostics.error("status","ambilight.read.failed",e);}String value=power;String nativeState=UiStatus.nativeActiveValue();String snapshot=value+"/"+nativeState+"/"+ambilightObserved;if(!snapshot.equals(previousSyncState)){previousSyncState=snapshot;Diagnostics.event("status","sync.state.changed","saved="+value+" native_active="+nativeState+" ambilight="+ambilightObserved);}String summary=FeatureStrings.get(this,"bridge")+": "+UiStatus.configuredBridge(this)+"\n"+FeatureStrings.get(this,"tv_pairing")+": "+(UiStatus.paired(this)?"✓ "+FeatureStrings.get(this,"stored"):"✕ "+FeatureStrings.get(this,"not_ready"))+"\n"+FeatureStrings.get(this,"switch")+": "+("On".equals(value)?FeatureStrings.get(this,"state_on"):"Off".equals(value)?FeatureStrings.get(this,"state_off"):value)+"\n"+FeatureStrings.get(this,"ambilight")+": "+ambilight+"\n"+UiStatus.nativeActiveLabel(this,nativeState)+directSummary();runOnUiThread(()->{statusReading=false;if(isDestroyed()||busy||token!=statusGeneration)return;stateSummary.setText(UiColors.summary(this,summary));onButton.setText(UiColors.marks(("On".equals(value)?"✓ ":"")+Strings.get(this,"on")));offButton.setText(UiColors.marks(("Off".equals(value)?"✓ ":"")+Strings.get(this,"off")));onButton.setTextColor("On".equals(value)?UiColors.GREEN:Color.WHITE);offButton.setTextColor("Off".equals(value)?UiColors.RED:Color.WHITE);});});}
- @Override protected void onResume(){super.onResume();refreshDeviceDetails();if(!initialLanguage.equals(getSharedPreferences("app_language",0).getString("language",""))){recreate();return;}if(RootRecovery.pending(this)&&!RootSessionGate.busy()){startActivity(new Intent(this,RootRecoveryActivity.class));return;}restoreMenuFocus();refreshStatus();refreshHandler.removeCallbacks(refreshTick);refreshHandler.postDelayed(refreshTick,5000);}
+ private void refreshStatus(){if(busy||statusReading||isDestroyed())return;statusReading=true;long token=++statusGeneration;statusWorker.execute(()->{String power=FeatureStrings.get(this,"unknown");if(UiStatus.paired(this))try{power=new TvApiClient(this).getPower();}catch(Exception e){Diagnostics.error("status","power.read.failed",e);}String ambilight=FeatureStrings.get(this,"unknown"),ambilightObserved="unknown";if(UiStatus.paired(this))try{String al=new TvApiClient(this).getAmbilightPower();ambilightObserved=al;ambilight="On".equals(al)?"✓ "+FeatureStrings.get(this,"state_on"):"Off".equals(al)?"✕ "+FeatureStrings.get(this,"state_off"):ambilight;}catch(Exception e){Diagnostics.error("status","ambilight.read.failed",e);}String value=power;String nativeState=UiStatus.nativeActiveValue();String snapshot=value+"/"+nativeState+"/"+ambilightObserved;if(!snapshot.equals(previousSyncState)){previousSyncState=snapshot;Diagnostics.event("status","sync.state.changed","saved="+value+" native_active="+nativeState+" ambilight="+ambilightObserved);}String summary=DirectText.get(this,"native_bridge_configuration")+": "+UiStatus.configuredBridge(this)+"\n"+FeatureStrings.get(this,"tv_pairing")+": "+(UiStatus.paired(this)?"✓ "+FeatureStrings.get(this,"stored"):"✕ "+FeatureStrings.get(this,"not_ready"))+"\n"+FeatureStrings.get(this,"switch")+": "+("On".equals(value)?FeatureStrings.get(this,"state_on"):"Off".equals(value)?FeatureStrings.get(this,"state_off"):value)+"\n"+FeatureStrings.get(this,"ambilight")+": "+ambilight+"\n"+UiStatus.nativeActiveLabel(this,nativeState)+directSummary();runOnUiThread(()->{statusReading=false;if(isDestroyed()||busy||token!=statusGeneration)return;stateSummary.setText(UiColors.summary(this,summary));
+ boolean recoveryPending=getSharedPreferences("native_setup_recovery",0).contains("snapshot");
+ boolean setupAllowed=recoveryPending||((!UiStatus.paired(this)||"Off".equals(value))&&!"true".equals(nativeState));
+ setupButton.setEnabled(setupAllowed);
+ setupHint.setVisibility(!recoveryPending&&("On".equals(value)||"true".equals(nativeState))?android.view.View.VISIBLE:android.view.View.GONE);
+ onButton.setText(UiColors.marks(("On".equals(value)?"✓ ":"")+Strings.get(this,"on")));offButton.setText(UiColors.marks(("Off".equals(value)?"✓ ":"")+Strings.get(this,"off")));onButton.setTextColor("On".equals(value)?UiColors.GREEN:Color.WHITE);offButton.setTextColor("Off".equals(value)?UiColors.RED:Color.WHITE);});});}
+ @Override protected void onResume(){super.onResume();footer.refreshDeviceDetails();if(!initialLanguage.equals(getSharedPreferences("app_language",0).getString("language",""))){recreate();return;}if(RootRecovery.pending(this)&&!RootSessionGate.busy()){startActivity(new Intent(this,RootRecoveryActivity.class));return;}restoreMenuFocus();refreshStatus();refreshHandler.removeCallbacks(refreshTick);refreshHandler.postDelayed(refreshTick,5000);}
  @Override protected void onPause(){refreshHandler.removeCallbacks(refreshTick);super.onPause();}
  private void restoreMenuFocus(){final int target=focusedButton;getWindow().getDecorView().post(()->{if(!busy&&target>=0&&target<buttons.size()){buttons.get(target).requestFocus();}});}
  @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);state.putInt("focused_button",focusedButton);state.putString("wizard_prior_power",wizardPriorPower);}
  private Button button(LinearLayout panel,String text) {
-  Button b=new Button(this);b.setFocusableInTouchMode(true);b.setText(text);b.setAllCaps(false);b.setTextSize(20);
-  b.setSingleLine(true);
+  Button b=new Button(this);b.setFocusableInTouchMode(true);b.setText(text);b.setAllCaps(false);
   b.setGravity(android.view.Gravity.CENTER);
   b.setPadding(24,0,24,0);
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,110,1);lp.setMargins(8,8,8,8);
@@ -189,7 +145,7 @@ public class MainActivity extends Activity {
    } catch(Exception e) {Diagnostics.error(id,"request.error",e);message=Strings.get(this,"request_failed",e.getClass().getSimpleName(),id);observe(id,on,token);}
    Diagnostics.event(id,"request.end","duration_ms="+(android.os.SystemClock.elapsedRealtime()-began));
    final String result=message;
-   runOnUiThread(() -> {if(!isFinishing()&&!isDestroyed()){status.setText(result);for(Button b:buttons)b.setEnabled(true);busy=false;restoreMenuFocus();refreshStatus();}});
+   runOnUiThread(() -> {if(!isFinishing()&&!isDestroyed()){status.setText(result);for(Button b:buttons)b.setEnabled(b!=setupButton);busy=false;restoreMenuFocus();refreshStatus();}});
   });
  }
  private void notifyNative(boolean on,String id){

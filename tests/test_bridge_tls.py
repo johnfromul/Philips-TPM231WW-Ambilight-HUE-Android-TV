@@ -10,6 +10,19 @@ class BridgeTlsTests(unittest.TestCase):
  String a="a".repeat(64),b="b".repeat(64);
  BridgeTlsPolicy.verify("",a,true);BridgeTlsPolicy.verify(a,a,false);
  deny("",a,false);deny(a,b,false);deny(a,b,true);deny("","bad",true);
+ try{BridgeTlsPolicy.verify(a,b,true);throw new AssertionError("changed pin accepted");}
+ catch(BridgeTlsPolicy.CertificateChanged mismatch){
+  Throwable wrapped=new javax.net.ssl.SSLHandshakeException("test").initCause(mismatch);
+  BridgeTlsPolicy.CertificateChanged recorded=BridgeTlsPolicy.certificateChange(wrapped);
+  if(recorded==null||!a.equals(recorded.previous)||!b.equals(recorded.replacement))throw new AssertionError("pin mismatch lost");
+ }
+ if(BridgeTlsPolicy.certificateChange(new java.security.cert.CertificateExpiredException())!=null)throw new AssertionError("expired certificate can be replaced");
+ String mac="fc268c30055d",id="fc268cfffe30055d";
+ if(!BridgeTlsPolicy.sameBridge(mac,id,"BSB003",mac,id,"BSB003"))throw new AssertionError("same bridge rejected");
+ if(BridgeTlsPolicy.sameBridge(mac,id,"BSB003","001788b4a2ac",id,"BSB003")
+     || BridgeTlsPolicy.sameBridge(mac,id,"BSB003",mac,"other","BSB003")
+     || BridgeTlsPolicy.sameBridge(mac,id,"BSB003",mac,id,"BSB002"))
+  throw new AssertionError("different bridge accepted");
  if(!BridgeTlsPolicy.legacyModel("BSB002"))throw new AssertionError();
  for(String model:new String[]{"BSB001","BSB003","unknown",""})if(BridgeTlsPolicy.legacyModel(model))throw new AssertionError("HTTP accepted for unknown model");
  }}'''

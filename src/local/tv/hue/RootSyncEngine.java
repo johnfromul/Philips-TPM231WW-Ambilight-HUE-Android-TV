@@ -9,13 +9,13 @@ import java.util.List;
 final class RootSyncEngine {
  private final RootSyncCore core;private final List<RootSyncCore.Lamp> lamps;
  RootSyncEngine(Context activity,String host,String appKey,String clientKey,String bridgeId,String areaId,
-                List<RootSyncCore.Lamp> selection,EntertainmentMapping.Entry[] mapping,RootSyncCore.Source source){
+                List<RootSyncCore.Lamp> selection,EntertainmentMapping.Entry[] mapping,RootSyncCore.Source source,String diagnosticId){
   if(activity==null||selection==null)throw new IllegalArgumentException("Missing session configuration");
   lamps=Collections.unmodifiableList(new ArrayList<>(selection));
   RootSyncPreferences store=new RootSyncPreferences(activity,bridgeId);
   HueLightRestorer restorer=new HueLightRestorer(new HueEntertainmentApi(activity,host,appKey));
   HueEntertainmentSession session=new HueEntertainmentSession(activity,host,appKey,clientKey,bridgeId,areaId);
-  core=new RootSyncCore(store,new RootSyncLights(restorer,session,mapping),source);
+  core=new RootSyncCore(store,new RootSyncLights(restorer,session,mapping,new LampCalibration(activity,bridgeId,diagnosticId)),source);
  }
  // All operations belong on one background worker. A failed recovery must be retried.
  void start()throws Exception{RootSessionGate.claim(this);try{core.start(lamps);}catch(Exception e){RootSessionGate.release(this);throw e;}}
