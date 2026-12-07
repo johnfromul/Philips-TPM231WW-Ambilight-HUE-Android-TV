@@ -59,8 +59,12 @@ final class ExitApp {
       }
       if(RootRecovery.pending(activity))throw new java.io.IOException("Light recovery is pending");
       activity.stopService(new Intent(activity,NativeBootService.class));
-      if(UiStatus.paired(activity))
-       new TvApiClient(activity).setPower(false,()->NativeLink.notifyService(activity,false));
+      if(UiStatus.paired(activity)){
+       TvApiClient api=new TvApiClient(activity);
+       if(JointSpace.privateOnly(activity)){
+        if("On".equals(api.getPower()))api.setPower(false);
+       }else api.setPower(false,()->NativeLink.notifyService(activity,false));
+      }
      }catch(Exception error){
       failed=error;
       Diagnostics.error("exit","exit.stop.failed",error);

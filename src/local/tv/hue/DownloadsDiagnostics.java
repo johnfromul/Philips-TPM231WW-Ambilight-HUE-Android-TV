@@ -31,7 +31,7 @@ final class DownloadsDiagnostics {
  DownloadsDiagnostics(Context context){this.context=context.getApplicationContext();}
 
  void changed(){
-  if(Build.VERSION.SDK_INT>=29&&scheduled.compareAndSet(false,true)){
+  if(scheduled.compareAndSet(false,true)){
    worker.schedule(this::publish,2,TimeUnit.SECONDS);
   }
  }
@@ -42,6 +42,20 @@ final class DownloadsDiagnostics {
   try{
    byte[] snapshot=Diagnostics.export().getBytes(StandardCharsets.UTF_8);
    if(snapshot.length==0)return;
+   if(Build.VERSION.SDK_INT<29){
+    java.io.File base=context.getExternalFilesDir(null);
+    if(context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)==android.content.pm.PackageManager.PERMISSION_GRANTED)
+     base=Environment.getExternalStorageDirectory();
+    if(base==null)throw new IOException("Storage unavailable");
+    java.io.File dir=new java.io.File(base,PATH);
+    if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Diagnostic folder unavailable");
+    android.util.AtomicFile target=new android.util.AtomicFile(new java.io.File(dir,NAME));
+    java.io.FileOutputStream stream=target.startWrite();
+    try{stream.write(snapshot);target.finishWrite(stream);}
+    catch(IOException e){target.failWrite(stream);throw e;}
+    reportedFailure=false;
+    return;
+   }
    ContentResolver resolver=context.getContentResolver();
    SharedPreferences prefs=context.getSharedPreferences("diagnostics_downloads",Context.MODE_PRIVATE);
    String saved=prefs.getString(URI_KEY,"");

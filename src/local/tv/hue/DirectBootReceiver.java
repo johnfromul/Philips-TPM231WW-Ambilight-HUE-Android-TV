@@ -8,7 +8,7 @@ public final class DirectBootReceiver extends BroadcastReceiver {
  @Override public void onReceive(Context context,Intent intent){
   if(!Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction()))return;
   boolean direct=RootSyncService.resumeRequested(context);
-  if(!direct&&!UiStatus.paired(context))return;
+  if(!direct&&(JointSpace.privateOnly(context)||!UiStatus.paired(context)))return;
   Intent start=direct
       ?new Intent(context,RootSyncService.class).setAction(RootSyncService.RESUME)
       :new Intent(context,NativeBootService.class);

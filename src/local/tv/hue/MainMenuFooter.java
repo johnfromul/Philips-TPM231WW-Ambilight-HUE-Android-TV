@@ -18,6 +18,7 @@ final class MainMenuFooter extends LinearLayout {
   setBaselineAligned(false);setOrientation(HORIZONTAL);setGravity(android.view.Gravity.BOTTOM);
   addView(credits,new LinearLayout.LayoutParams(0,-2,1));
   String firmware=readProperty("ro.odm.tpvision.product.swver");
+  if(firmware.isEmpty())firmware=readProperty("ro.tpvision.product.swversion");
   String model=readProperty("persist.sys.set_type");if(model.isEmpty())model=android.os.Build.MODEL;
   String firmwareLabel="cs".equals(lang)?"Verze firmwaru":"de".equals(lang)?"Firmware-Version":"fr".equals(lang)?"Version du firmware":"es".equals(lang)?"Versión de firmware":"pl".equals(lang)?"Wersja oprogramowania":"Firmware version";
   String modelLabel="cs".equals(lang)?"Model zařízení":"de".equals(lang)?"Gerätemodell":"fr".equals(lang)?"Modèle":"es".equals(lang)?"Modelo":"pl".equals(lang)?"Model urządzenia":"Device model";

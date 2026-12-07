@@ -1,0 +1,65 @@
+# Testing Direct Sync on older Philips Android TVs
+
+[Download 1.15-legacy1](https://raw.githubusercontent.com/johnfromul/Philips-TPM231WW-Ambilight-HUE-Android-TV/legacy-support/release/Ambilight-Hue-1.15-legacy1.apk) · [SHA-256](../release/SHA256SUMS-1.15-legacy1.txt)
+
+This experimental branch starts from the standard 1.15-test26a app. The first hardware target is the 2016 Philips 55POS901F/12 running Android TV 8.0 and QM161E.0.26.70.1. The firmware contains JointSpace handlers for PIN pairing, topology and colours. We still need to verify their behaviour on the TV. Other generations remain unverified.
+
+## What this build does
+
+On a TV with the Philips Air wizard, Air remains the default. Without that wizard, the app checks the TV's own JointSpace API on loopback. No root, Accessibility helper, VPN, proxy or computer is needed to run synchronization. ADB is optional for installation and collecting logs.
+
+The app connects to the Hue Bridge over HTTPS for setup and sends colours through the encrypted Hue Entertainment stream (DTLS). The original Philips service is unchanged. This build cannot make that service speak HTTPS.
+
+On Android 8 and 9, or where neither the QR activity nor Air wizard is accessible, Native mode opens the original Philips wizard. This avoids sending newer Binder commands to an incompatible Philips service. Use the wizard or TV settings to switch native sync off. The app will not start Direct Sync unless it can confirm that native Hue is off and Ambilight is on.
+
+## First test on the POS901F
+
+1. Install over the standard test26 or test26a. There is no need to reset the TV, app or Bridge. The package and signing certificate are unchanged. Android may refuse a downgrade to an earlier version code. Keep a backup before testing.
+   ```powershell
+   adb devices
+   adb install -r ".\Ambilight-Hue-1.15-legacy1.apk"
+   ```
+2. On Android 8 or 9, allow storage access if you want logs in the public Download folder. Check the firmware and model in the bottom right corner.
+3. Turn on Ambilight in Follow Video mode. Turn off the original Philips Ambilight + Hue sync. Start with the V2 Bridge. Create an Entertainment area in the Philips Hue mobile app with at least one compatible colour light.
+4. Select **Pair the app with the TV**. If there is no accessible Philips QR activity, enter the four-digit PIN displayed by the TV. Keep any leading zero. This PIN is unrelated to the physical button on the Hue Bridge. If the TV overlay covers the entry field, note the PIN and dismiss the overlay if possible. Report what happens if this cancels pairing.
+5. The app checks the zones automatically after pairing. **Test TV colours** repeats this check. A check mark means that at least one endpoint returned readable RGB frames. A static menu can produce identical samples. The check does not prove that the colours follow video.
+6. Use **Find and pair Bridge** if the V2 is not already paired. In **Light settings**, select the Entertainment area, choose the lamps, set positions and brightness, then save. On a three-sided TV, avoid the bottom position.
+7. Start Direct Sync. Play a full-screen changing colour video for at least a minute, then try live TV. Check colour, brightness, position, delay and stability. Stop sync and check the final light state.
+8. With sync stopped, open **Advanced settings → Direct sync colour source**. Compare **measured** and **processed** using the same video. Confirm the selection, check the source on the main screen and restart sync. Return to automatic selection afterwards. If both probes fail, the app offers the original wizard and keeps Direct Sync disabled. Retry after checking TV pairing and Ambilight.
+9. Once V2 works, repeat with the Pro if available. Record which Bridge and source were used. Please also test standby and a full reboot separately.
+
+Automatic selection prefers measured when both sources look equally usable. It can choose processed if measured fails or only returns static or black samples while processed shows activity. Short sequential samples cannot establish visual accuracy. You can force either source for comparison.
+
+## Logs to send privately
+
+Please include the time, TV model, firmware, selected source, Bridge model and the exact step that failed. The diagnostic file rotates, so copy it soon after the test.
+
+With storage permission on Android 8/9, or on Android 10 and later:
+
+```powershell
+adb pull "/sdcard/Download/Ambilight+HUE/Diag/ambilight-hue-diagnostics.jsonl" ".\legacy1.jsonl"
+```
+
+Without storage permission on Android 8/9:
+
+```powershell
+adb pull "/sdcard/Android/data/local.tv.hue/files/Download/Ambilight+HUE/Diag/ambilight-hue-diagnostics.jsonl" ".\legacy1.jsonl"
+```
+
+If the file is missing, run this before reproducing the issue and stop with Ctrl+C afterwards:
+
+```powershell
+adb logcat -v threadtime -T 1 HueDiagnostics:I RootSync:V AndroidRuntime:E "*:S" > legacy1-logcat.txt
+```
+
+Useful events include `pin.request.ok`, `pin.verified`, `probe.native_power`, `probe.ambilight_power`, `probe.topology`, `probe.measured`, `probe.processed`, `probe.selected`, `direct.source.selected` and `direct.source.window`. Do not share PINs, backups or credentials.
+
+## Backup and reset
+
+Where the app delegates native setup to the Philips wizard, backup, restore and wipe cover app settings only. Philips settings and Bridge-side authorizations remain separate. App-only backups have a separate format and cannot be exchanged with full native backups. Keep backups private. They contain credentials and the built-in encryption key is shared by installations.
+
+On Android 8/9 with storage permission the app uses `Download/Ambilight+HUE/Backup/`. Without it, backup and restore require a working Android document picker.
+
+## Validation before hardware testing
+
+The APK was signed and installed on a newer Android emulator. A simulated local HTTPS TV API exercised PIN entry including a leading zero, saved pairing across an app update, switching to processed when measured failed, and blocking startup when both responses were invalid. The automated suite covered 24 tests. Android 8, the real Philips PIN overlay, video colour output, light control, backup and reboot behaviour still need hardware testing.

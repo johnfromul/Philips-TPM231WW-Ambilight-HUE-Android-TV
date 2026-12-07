@@ -114,14 +114,17 @@ final class AppUpdates {
             File apk = File.createTempFile("hue-update-", ".apk", activity.getCacheDir());
             try {
                 try (OutputStream output = new FileOutputStream(apk)) { fetch(asset, output, LIMIT); }
-                int flags = PackageManager.GET_SIGNING_CERTIFICATES;
+                boolean modern = android.os.Build.VERSION.SDK_INT >= 28;
+                int flags = modern ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
                 PackageInfo installed = manager.getPackageInfo(activity.getPackageName(), flags);
                 PackageInfo candidate = manager.getPackageArchiveInfo(apk.getPath(), flags);
                 if (candidate == null || !installed.packageName.equals(candidate.packageName)
-                        || candidate.getLongVersionCode() < installed.getLongVersionCode()
+                        || (modern ? candidate.getLongVersionCode() < installed.getLongVersionCode() : candidate.versionCode < installed.versionCode)
                         || compare(candidate.versionName, installed.versionName) <= 0
-                        || !Arrays.equals(candidate.signingInfo.getApkContentsSigners(),
-                                installed.signingInfo.getApkContentsSigners())) {
+                        || !(modern ? Arrays.equals(candidate.signingInfo.getApkContentsSigners(),
+                                installed.signingInfo.getApkContentsSigners())
+                                : candidate.signatures!=null && candidate.signatures.length>0 &&
+                                  Arrays.equals(candidate.signatures,installed.signatures))) {
                     throw new IOException("APK identity, signature or version mismatch");
                 }
                 submit(activity, apk);

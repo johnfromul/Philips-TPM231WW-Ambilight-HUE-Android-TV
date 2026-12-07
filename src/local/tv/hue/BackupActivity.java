@@ -68,7 +68,7 @@ public final class BackupActivity extends Activity {
    status.setText(label("backup_rollback"));
    add(panel,"backup_recover",()->run(()->{SettingsBackup.recover(this);return textResult("backup_restored");},true));
   }else{
-   status.setText(label("backup_hint"));
+   status.setText(label(JointSpace.privateOnly(this)?"backup_local":"backup_hint"));
    add(panel,"backup_export",this::export);
    add(panel,"backup_import",this::choose);
    Button wipe=add(panel,"backup_wipe",this::confirmWipe);
@@ -82,7 +82,7 @@ public final class BackupActivity extends Activity {
    LinearLayout.LayoutParams hintParams=new LinearLayout.LayoutParams(
        wipe.getLayoutParams().width,-2);
    hintParams.gravity=Gravity.CENTER_HORIZONTAL;
-   panel.addView(airHint,hintParams);
+   if(AirCapability.available(this))panel.addView(airHint,hintParams);
   }
   Button back=new Button(this);
   back.setText(Strings.get(this,"back"));
@@ -133,7 +133,7 @@ public final class BackupActivity extends Activity {
  private void confirmWipe(){
   CheckBox resetAir=new CheckBox(this);
   resetAir.setText(label("backup_air_option"));
-  confirm("backup_confirm_wipe",resetAir,()->{
+  confirm("backup_confirm_wipe",AirCapability.available(this)?resetAir:null,()->{
    boolean openAir=resetAir.isChecked();
    run(()->{
     SettingsBackup.checkIdle(this);
@@ -152,7 +152,28 @@ public final class BackupActivity extends Activity {
   });
  }
 
+ private boolean sharedLegacyStorage(){
+  return Build.VERSION.SDK_INT<29&&checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+      ==android.content.pm.PackageManager.PERMISSION_GRANTED;
+ }
+
+ private java.io.File legacyFolder(){return new java.io.File(Environment.getExternalStorageDirectory(),PATH);}
+
  private void export(){
+  if(sharedLegacyStorage()){
+   run(()->{
+    java.io.File folder=legacyFolder();
+    if(!folder.isDirectory()&&!folder.mkdirs())throw new IOException("Backup folder unavailable");
+    byte[] data=SettingsBackup.export(this);
+    String name=fileName();
+    android.util.AtomicFile file=new android.util.AtomicFile(new java.io.File(folder,name));
+    java.io.FileOutputStream out=file.startWrite();
+    try{out.write(data);file.finishWrite(out);}
+    catch(IOException e){file.failWrite(out);throw e;}
+    return ()->status.setText(label("backup_created")+"\n"+PATH+name);
+   },false);
+   return;
+  }
   if(Build.VERSION.SDK_INT<29){
    openPicker(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream")
        .putExtra(Intent.EXTRA_TITLE,fileName()),CREATE);
@@ -182,6 +203,18 @@ public final class BackupActivity extends Activity {
  }
 
  private void choose(){
+  if(sharedLegacyStorage()){
+   java.io.File[] files=legacyFolder().listFiles(f->f.isFile()&&f.getName().endsWith(EXT));
+   if(files==null||files.length==0){browse();return;}
+   java.util.Arrays.sort(files,java.util.Collections.reverseOrder());
+   String[] names=new String[files.length+1];
+   for(int i=0;i<files.length;i++)names[i]=files[i].getName();
+   names[files.length]=label("backup_browse");
+   new AlertDialog.Builder(this).setTitle(label("backup_import")).setItems(names,(d,i)->{
+    if(i==files.length)browse();else restore(Uri.fromFile(files[i]));
+   }).setNegativeButton(Strings.get(this,"cancel"),null).show();
+   return;
+  }
   if(Build.VERSION.SDK_INT<29){browse();return;}
   run(()->{
    List<Uri> files=new ArrayList<>();

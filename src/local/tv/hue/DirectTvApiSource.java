@@ -17,6 +17,7 @@ final class DirectTvApiSource implements RootSyncCore.Source {
  private DirectBorderCompensator borderCompensator;
  private boolean blendZones,compensateBorders;
  private int colorMode;
+ private boolean processed;
  private final String diagnosticId=Diagnostics.id();
  private long diagnosticWindow;
  private int samples,zeroFrames,changedFrames,mappedChanges,outputChanges;
@@ -36,18 +37,20 @@ final class DirectTvApiSource implements RootSyncCore.Source {
   if(colorMode<0||colorMode>2)colorMode=1;
   Diagnostics.event(diagnosticId,"direct.tuning","blend_zones="+blendZones+" compensate_borders="+compensateBorders+" color_mode="+colorMode);
   JSONObject topology=client.getAmbilightTopology();
-  sizes=new int[]{size(topology,"left"),size(topology,"top"),size(topology,"right"),size(topology,"bottom")};
+  sizes=JointSpace.topology(topology);
+  processed="processed".equals(JointSpace.resolved(context));
   for(RootSyncCore.Lamp l:lamps){int side=l.angle<=3?0:l.angle==4?1:l.angle<=8?2:3;if(sizes[side]==0)throw new IOException("Selected TV side has no Ambilight zones");}
   client.openMeasuredStream();
   read(); // Reject malformed data before starting Entertainment.
  }
- private static int size(JSONObject topology,String key)throws Exception{
-  int n=topology.getInt(key);if(n<0||n>128)throw new IOException("Invalid Ambilight topology");return n;
+ static int[][][] zones(JSONObject root,int[] sizes)throws Exception{
+  return new int[][][]{side(root,"left",sizes[0]),side(root,"top",sizes[1]),side(root,"right",sizes[2]),side(root,"bottom",sizes[3])};
  }
  public int[][] read()throws Exception{
   if(client==null||sizes==null||lamps==null)throw new IllegalStateException("TV source not started");
-  JSONObject root=client.readMeasuredFrame().getJSONObject("layer1");
-  int[][] left=side(root,"left",sizes[0]),top=side(root,"top",sizes[1]),right=side(root,"right",sizes[2]),bottom=side(root,"bottom",sizes[3]);
+  JSONObject root=client.readFrame(processed).getJSONObject("layer1");
+  int[][][] frame=zones(root,sizes);
+  int[][] left=frame[0],top=frame[1],right=frame[2],bottom=frame[3];
   int[] raw=flatten(left,top,right,bottom);
   if(compensateBorders){DirectBorderCompensator.Frame adjusted=borderCompensator.apply(left,top,right,bottom,System.nanoTime());left=adjusted.left;top=adjusted.top;right=adjusted.right;bottom=adjusted.bottom;}
   int[][] result=new int[lamps.size()][];

@@ -426,7 +426,7 @@ public class LightsActivity extends Activity {
    JSONObject profile=new JSONObject(profiles.getString(mac,"{}"));
    String key=profile.optString("token",prefs.getString("mac","").equals(mac)?prefs.getString("token",""):"");
    String streamKey=profile.optString("clientkey",prefs.getString("mac","").equals(mac)?prefs.getString("clientkey",""):"");
-   if(!pair&&streamKey.isEmpty()&&mac.equals(tvMac())){try(NativeLink link=new NativeLink(this)){String existingUser=link.call(4),existingKey=link.call(7);if(existingUser!=null&&existingKey!=null&&!existingKey.isEmpty()){key=existingUser;streamKey=existingKey;}}}
+   if(!JointSpace.privateOnly(this)&&!pair&&streamKey.isEmpty()&&mac.equals(tvMac())){try(NativeLink link=new NativeLink(this)){String existingUser=link.call(4),existingKey=link.call(7);if(existingUser!=null&&existingKey!=null&&!existingKey.isEmpty()){key=existingUser;streamKey=existingKey;}}}
    boolean mustPair=pair;
    if(pair&&!key.isEmpty()&&!streamKey.isEmpty())try{Object existing=request(candidate,"/api/"+URLEncoder.encode(key,"UTF-8")+"/lights",null);if(!(existing instanceof JSONObject))throw new IOException("Unexpected lights response");mustPair=false;Diagnostics.event(diagnosticId.get(),"bridge.authorization.reused","");}catch(HueError e){if(e.type!=1)throw e;Diagnostics.event(diagnosticId.get(),"bridge.authorization.expired","type=1");mustPair=true;}
    if(mustPair){

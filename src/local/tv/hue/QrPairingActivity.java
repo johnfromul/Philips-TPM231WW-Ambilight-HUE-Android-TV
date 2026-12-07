@@ -15,6 +15,13 @@ public final class QrPairingActivity extends Activity {
  private static final int CAPTURE_CONSENT=1;
  private static final int PHILIPS_QR=2;
  private static final ComponentName QR=new ComponentName("org.droidtv.xtv","org.droidtv.xtv.QrCodeActivity");
+ static boolean hasQr(Context c){
+  try{
+   android.content.pm.ActivityInfo a=c.getPackageManager().getActivityInfo(QR,0);
+   return a.enabled&&a.applicationInfo.enabled&&a.exported&&
+       (a.permission==null||c.checkSelfPermission(a.permission)==android.content.pm.PackageManager.PERMISSION_GRANTED);
+  }catch(android.content.pm.PackageManager.NameNotFoundException|SecurityException e){return false;}
+ }
  private boolean finished,serviceStarted;
 
  @Override protected void attachBaseContext(Context base){super.attachBaseContext(AppLanguage.wrap(base));}
@@ -29,8 +36,8 @@ public final class QrPairingActivity extends Activity {
    finish();
    return;
   }
-  if(new Intent().setComponent(QR).resolveActivity(getPackageManager())==null){
-   complete(false,"tv_qr_unavailable");
+  if(!hasQr(this)){
+   requestPin();
    return;
   }
   AlertDialog dialog=new AlertDialog.Builder(this).setMessage(SetupStrings.get(this,"tv_qr_consent"))
@@ -38,6 +45,46 @@ public final class QrPairingActivity extends Activity {
       .setNegativeButton(Strings.get(this,"cancel"),(d,w)->finish())
       .setOnCancelListener(d->finish()).show();
   dialog.getButton(AlertDialog.BUTTON_POSITIVE).requestFocus();
+ }
+
+ private void requestPin(){
+  new Thread(()->{
+   try{
+    AppPairing.Challenge challenge=AppPairing.requestPin();
+    Diagnostics.event("pairing","pin.request.ok","");
+    runOnUiThread(()->{
+     if(isFinishing()||isDestroyed())return;
+     android.widget.EditText entry=new android.widget.EditText(this);
+     entry.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+     entry.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(4)});
+     entry.setSaveEnabled(false);
+     entry.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);
+     AlertDialog dialog=new AlertDialog.Builder(this).setMessage(SetupStrings.get(this,"pin_prompt")).setView(entry)
+         .setNegativeButton(Strings.get(this,"cancel"),(d,w)->finish()).setOnCancelListener(d->finish())
+         .setPositiveButton(android.R.string.ok,null).show();
+     dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+      String pin=entry.getText().toString();
+      if(!pin.matches("[0-9]{4}")){entry.requestFocus();return;}
+      entry.setText("");dialog.dismiss();
+      new Thread(()->{
+       try{
+        challenge.grant(getApplicationContext(),pin);
+        Diagnostics.event("pairing","pin.verified","");
+        runOnUiThread(()->complete(true,"tv_qr_success"));
+       }catch(Exception error){pinFailure("grant",error);}
+      },"GrantTvPin").start();
+     });
+     entry.requestFocus();
+     dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+    });
+   }catch(Exception error){pinFailure("request",error);}
+  },"RequestTvPin").start();
+ }
+
+ private void pinFailure(String step,Exception error){
+  // Never log the PIN, credentials, or server response.
+  Diagnostics.event("pairing","pin."+step+".failed",error.getClass().getSimpleName());
+  runOnUiThread(()->{if(!isDestroyed()&&!isFinishing())complete(false,"pin_failed");});
  }
 
  private void requestConsent(){

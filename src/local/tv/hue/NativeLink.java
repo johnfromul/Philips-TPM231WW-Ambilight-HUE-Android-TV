@@ -14,6 +14,7 @@ final class NativeLink implements AutoCloseable {
  final Context context; final CompletableFuture<IBinder> ready=new CompletableFuture<>(); boolean bound;
  final ServiceConnection connection=new ServiceConnection(){public void onServiceConnected(ComponentName n,IBinder b){ready.complete(b);}public void onServiceDisconnected(ComponentName n){}};
  NativeLink(Context c)throws Exception{
+  if(JointSpace.privateOnly(c))throw new IOException("Unsupported Philips native settings schema");
   context=c.getApplicationContext();new Handler(Looper.getMainLooper()).post(()->{try{bound=context.bindService(new Intent().setComponent(new ComponentName("org.droidtv.ambihuecommon","org.droidtv.ambihue.LinkService")),connection,Context.BIND_AUTO_CREATE);if(!bound)ready.completeExceptionally(new IOException("Native link unavailable"));}catch(Exception e){ready.completeExceptionally(e);}});
   try{IBinder binder=ready.get(8,TimeUnit.SECONDS);if(!"org.droidtv.ambihue.LinkServiceAccess".equals(binder.getInterfaceDescriptor()))throw new IOException("Unexpected native interface");}catch(Exception e){close();throw e;}
  }

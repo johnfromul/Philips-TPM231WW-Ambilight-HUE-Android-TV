@@ -6,6 +6,7 @@ ROOT=Path(__file__).resolve().parents[1]
 class ResetTests(unittest.TestCase):
  def test_success_rollback_and_interrupted_private_clear(self):
   sources={
+   'local/tv/hue/JointSpace.java': 'package local.tv.hue;final class JointSpace {static boolean legacy;static boolean privateOnly(android.content.Context c){return legacy;}}',
    'android/content/SharedPreferences.java': '''package android.content; public class SharedPreferences {
 public java.util.Map<String,String> values=new java.util.HashMap<>();public boolean failClear;
 public String getString(String k,String d){return values.getOrDefault(k,d);}public boolean contains(String k){return values.containsKey(k);}public Editor edit(){return new Editor();}
@@ -33,7 +34,10 @@ public class ResetHarness {
  static Context prepared(){Context c=new Context();for(String name:new String[]{"api","hue_bridge","light_drafts","tv_pair_flow","tv_pair_pending","direct_resume"})c.getSharedPreferences(name,0).values.put("user","old-user");NativeLink.bridges=1;NativeLink.lamps=2;NativeLink.groups=1;NativeLink.user="old-user";NativeLink.key="old-key";NativeLink.ip="old-ip";TvApiClient.power="On";return c;}
  static void check(boolean b){if(!b)throw new AssertionError();}
  public static void main(String[]args)throws Exception{
- Context c=prepared();SettingsReset.run(c);check(NativeLink.bridges==0&&NativeLink.lamps==0&&NativeLink.groups==0);check(NativeLink.user==null&&NativeLink.key==null&&NativeLink.ip==null);check(TvApiClient.power.equals("Off"));check(c.getSharedPreferences("api",0).values.isEmpty());check(c.getSharedPreferences("direct_resume",0).values.isEmpty());check(c.getSharedPreferences("native_setup_recovery",0).values.isEmpty());
+ Context c=prepared();JointSpace.legacy=true;SettingsReset.run(c);
+ check(NativeLink.bridges==1&&NativeLink.lamps==2&&NativeLink.groups==1&&"old-user".equals(NativeLink.user));
+ check("On".equals(TvApiClient.power)&&c.getSharedPreferences("api",0).values.isEmpty());
+ JointSpace.legacy=false;c=prepared();SettingsReset.run(c);check(NativeLink.bridges==0&&NativeLink.lamps==0&&NativeLink.groups==0);check(NativeLink.user==null&&NativeLink.key==null&&NativeLink.ip==null);check(TvApiClient.power.equals("Off"));check(c.getSharedPreferences("api",0).values.isEmpty());check(c.getSharedPreferences("direct_resume",0).values.isEmpty());check(c.getSharedPreferences("native_setup_recovery",0).values.isEmpty());
  c=prepared();NativeLink.failGroup=true;try{SettingsReset.run(c);throw new AssertionError();}catch(Exception expected){}check(NativeLink.bridges==1&&NativeLink.lamps==2&&NativeLink.groups==1);check(TvApiClient.power.equals("On"));check(c.getSharedPreferences("api",0).getString("user","").equals("old-user"));check(!c.getSharedPreferences("native_setup_recovery",0).contains("snapshot"));
  c=prepared();c.getSharedPreferences("api",0).failClear=true;try{SettingsReset.run(c);throw new AssertionError();}catch(Exception expected){}check(c.getSharedPreferences("native_setup_recovery",0).contains("snapshot"));check(JSONObject.snapshot.fields.containsKey("reset_tv_api"));
  c=new Context();c.getSharedPreferences("native_setup_recovery",0).values.put("snapshot","pending");NativeLink.bridges=0;NativeLink.lamps=0;try{SettingsReset.run(c);throw new AssertionError();}catch(Exception expected){}check(c.getSharedPreferences("native_setup_recovery",0).contains("snapshot"));

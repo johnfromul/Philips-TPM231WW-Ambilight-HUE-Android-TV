@@ -6,6 +6,7 @@ final class DirectText {
   String l=c.getResources().getConfiguration().locale.getLanguage();int i="cs".equals(l)?0:"de".equals(l)?2:"fr".equals(l)?3:"es".equals(l)?4:"pl".equals(l)?5:1;
   String[] a;
   switch(key){
+   case "zones_failed":return SetupStrings.get(c,key);
    case "air_not_supported_short":a=new String[]{"není dostupný na této TV","unavailable on this TV","auf diesem Fernseher nicht verfügbar","indisponible sur ce téléviseur","no disponible en este televisor","niedostępny na tym telewizorze"};break;
    case "air_not_supported":a=new String[]{
     "Ambilight Air (Philips Wireless Home Speakers) není na této TV dostupný. Přímá synchronizace, nastavení jejích světel a párování Air jsou proto nedostupné. Můžete přejít do nativního režimu, který používá původní službu Philips Ambilight + Hue. Jeho funkčnost závisí na firmwaru TV a můstku.",

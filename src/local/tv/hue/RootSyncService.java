@@ -257,7 +257,7 @@ public final class RootSyncService extends Service {
   String diagnosticId=Diagnostics.id();String stopReason="requested";
   String stage="recovery_check";
   try{
-   if(!AirCapability.available(this)){failureKey="air_not_supported";state="error";stopReason="air_not_supported";return stopReason;}
+
    if(SettingsBackup.hasInterruptedRestore(this))throw new IllegalStateException("Restore rollback required");
    if(AirSetupActivity.isRunning()){stage="air_setup";throw new IllegalStateException("Finish Ambilight Air setup first");}
    if(RootRecovery.pending(this))throw new IllegalStateException("Recovery required");
@@ -284,10 +284,11 @@ public final class RootSyncService extends Service {
    java.util.List<Integer> lightIds=new java.util.ArrayList<>();
    for(RootSyncCore.Lamp lamp:lamps)lightIds.add(lamp.id);
    Diagnostics.event(diagnosticId,"direct.area.selected","area="+area+" name="+areaName+" light_ids="+lightIds);
-   boolean air=getSharedPreferences("direct_tuning",0).getBoolean("use_air",true);
+   boolean air=JointSpace.useAir(this);
+   if(!air&&!AirCapability.available(this)){stage="zones";JointSpace.probe(this); }
    usingAir=air;
    RootSyncCore.Source source=air?new AmbilightAirSource(this,()->activateAir(activation,diagnosticId),stopRequested::get):new DirectTvApiSource(this);
-   Diagnostics.event(diagnosticId,"direct.source.selected","source="+(air?"ambilight_air":"tv_api_measured"));
+   Diagnostics.event(diagnosticId,"direct.source.selected","source="+(air?"ambilight_air":"tv_api_"+JointSpace.resolved(this)));
    engine=new RootSyncEngine(this,host,key,client,bridge,area,lamps,mapping,source,diagnosticId);
    if(!stopRequested.get()){
     stage="engine_start";
@@ -336,6 +337,7 @@ public final class RootSyncService extends Service {
    android.util.Log.w("RootSync","Failed at "+stage+" ("+e.getClass().getSimpleName()+")");
    Diagnostics.error("root","root."+stage+".error",e);
    if(e instanceof AmbilightAirSource.Unavailable)failureKey="air_unavailable";
+   else if("zones".equals(stage))failureKey="zones_failed";
    else if("air_setup".equals(stage))failureKey="finish_air_setup";
    else if("area_configuration".equals(stage))failureKey="area";
    else if("tv_pair".equals(stage))failureKey="tv_pair_required";

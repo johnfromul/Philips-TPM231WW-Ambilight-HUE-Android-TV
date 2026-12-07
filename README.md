@@ -1,3 +1,13 @@
+# Legacy TV test branch · 1.15-legacy1
+
+**Experimental build for physical testing on older Philips Android TVs, starting with the 55POS901F.** Android TV 8.0 (API 26) is the installation minimum. Actual support depends on the TV firmware.
+
+[Download the signed test APK](https://raw.githubusercontent.com/johnfromul/Philips-TPM231WW-Ambilight-HUE-Android-TV/legacy-support/release/Ambilight-Hue-1.15-legacy1.apk) · [Setup, testing and diagnostic commands](docs/LEGACY-TEST.md) · [Checksum](release/SHA256SUMS-1.15-legacy1.txt)
+
+This branch adds PIN pairing and JointSpace colour input for TVs without Ambilight Air. The app handles HTTPS and Hue Entertainment itself. Physical compatibility is pending. The older release descriptions below are retained for reference.
+
+---
+
 # Philips TPM231WW Ambilight + Hue — Android TV / Google TV
 
 Ambilight + Hue setup and control for compatible **Philips TPM231WW TVs running Android TV / Google TV**, with native Philips integration and experimental Direct Sync. **Titan OS is not supported.** The platform name and model year alone do not establish compatibility.

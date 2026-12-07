@@ -28,6 +28,7 @@ final class TvApiClient {
  TvApiClient(Context context) throws Exception {this(context,Diagnostics.id());}
  TvApiClient(Context context,String operation) throws Exception {
   this(context,operation,context.getSharedPreferences(PREFS,Context.MODE_PRIVATE));
+  legacyPower=context.getSharedPreferences(PREFS,Context.MODE_PRIVATE).getString("method","").equals("pin");
  }
  private TvApiClient(Context context,String operation,SharedPreferences p) throws Exception {
   this(context,operation,p.getString("user",""),p.getString("password",""),p.getString("certificate",""));
@@ -84,7 +85,8 @@ final class TvApiClient {
   finally {close();}
  }
  private void close(){if(session!=null){try{session.close();}catch(Exception e){Diagnostics.error(operation,"socket.close.error",e);}finally{session=null;}}}
- private static String safePower(String power){return "On".equals(power)||"Off".equals(power)?power:"unknown";}
+ JSONObject grantPin(JSONObject body)throws Exception{return new JSONObject(exchange("POST",body.toString(),"/6/pair/grant"));}
+ private static String safePower(String power){return "On".equalsIgnoreCase(power)?"On":"Off".equalsIgnoreCase(power)?"Off":"unknown";}
  String getPower() throws Exception {
   String power=safePower(new JSONObject(exchange("GET",null)).optString("power"));Diagnostics.event(operation,"power.observed","saved="+power);return power;
  }
@@ -93,9 +95,15 @@ final class TvApiClient {
   close();challenge=null;readTimeout=3000;quiet=true;
   try{connect();}catch(Exception e){quiet=false;throw e;}
  }
- JSONObject readMeasuredFrame()throws Exception{
+ JSONObject readFrame(boolean processed)throws Exception{
   if(session==null)throw new IOException("TV color stream is not connected");
-  return new JSONObject(request("GET",null,"/6/ambilight/measured"));
+  String path=processed?"/6/ambilight/processed":"/6/ambilight/measured";
+  try{return new JSONObject(request("GET",null,path));}
+  catch(IOException closed){
+   // Some older servers close the persistent connection between frames.
+   close();challenge=null;connect();
+   return new JSONObject(request("GET",null,path));
+  }
  }
  void closeMeasuredStream(){close();quiet=false;}
  private static volatile AmbilightNodes ambilightNodes;
@@ -116,7 +124,22 @@ final class TvApiClient {
   if(nodes!=null)for(int i=0;i<nodes.length();i++){JSONObject n=nodes.optJSONObject(i);if(n==null)continue;long id=n.optLong("node_id",-1);String context=n.optString("context");if(id<0)continue;if("ambilight_off".equals(context))off=id;else if("ambilight_follow_video".equals(context)||"ambilight_follow_audio".equals(context)||"ambilight_lounge_light".equals(context)||"ambilight_follow_flag".equals(context)||"ambilight_follow_app".equals(context))enabled.add(id);}
   if(styleId<0||off<0||enabled.isEmpty())throw new IOException("Ambilight menu incomplete");return new AmbilightNodes(styleId,off,enabled);
  }
+ private boolean legacyPower;
  String getAmbilightPower()throws Exception{
+  if(legacyPower){
+   try{String p=endpointPower();if(!"unknown".equals(p))return p;}
+   catch(Exception unavailable){trace("power.endpoint.unavailable");}
+   return menuPower();
+  }
+  try{return menuPower();}
+  catch(Exception unavailable){return endpointPower();}
+ }
+ private String endpointPower()throws Exception{
+  String power=safePower(new JSONObject(exchange("GET",null,"/6/ambilight/power")).optString("power"));
+  Diagnostics.event(operation,"ambilight.endpoint","power="+power);
+  return power;
+ }
+ private String menuPower()throws Exception{
   AmbilightNodes nodes=ambilightNodes;if(nodes==null){nodes=loadAmbilightNodes();ambilightNodes=nodes;}
   JSONObject body=new JSONObject().put("nodes",new JSONArray().put(new JSONObject().put("nodeid",nodes.style)));
   JSONObject reply=new JSONObject(exchange("POST",body.toString(),"/6/menuitems/settings/current"));JSONArray values=reply.optJSONArray("values");
@@ -155,7 +178,10 @@ final class TvApiClient {
     int n=Integer.parseInt(responseHeaders.get("content-length"));if(n<0||n>responseLimit)throw new IOException("Příliš velká odpověď TV API.");byte[] data=new byte[n];for(int pos=0;pos<n;){int count=input.read(data,pos,n-pos);if(count<0)throw new EOFException();pos+=count;}response=new String(data,"UTF-8");
    }else if(code==200&&"GET".equals(method))response=read(input,responseLimit);
    if(code==401){trace(method+".digest.challenge");challenge=responseHeaders.get("www-authenticate");if(challenge==null)throw new IOException("TV API odmítlo přihlášení.");if("close".equalsIgnoreCase(responseHeaders.get("connection"))){close();connect();}continue;}
-   if(code!=200&&code!=204)throw new IOException("TV API odmítlo příkaz (HTTP "+code+").");
+   if(code!=200&&code!=204){
+    Diagnostics.event(operation,"tv.http.failed","path="+uri+" http="+code);
+    throw new IOException("TV API odmítlo příkaz (HTTP "+code+").");
+   }
    return response;
   }
   throw new IOException("TV nepřijala přihlašovací údaje. Obnovte párování TV API.");

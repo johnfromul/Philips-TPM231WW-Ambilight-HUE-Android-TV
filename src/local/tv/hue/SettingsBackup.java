@@ -34,7 +34,7 @@ final class SettingsBackup {
  static byte[] export(Context context)throws Exception{
   checkIdle(context);
   if(hasInterruptedRestore(context))throw new IOException("Restore rollback required");
-  try(NativeLink link=new NativeLink(context)){
+  try(NativeLink link=JointSpace.privateOnly(context)?null:new NativeLink(context)){
    return encode(snapshot(context,link));
   }
  }
@@ -57,8 +57,8 @@ final class SettingsBackup {
   if("true".equals(UiStatus.nativeActiveValue())||
       (UiStatus.paired(context)&&!"Off".equals(new TvApiClient(context).getPower())))
    throw new IOException("Native synchronization must be off");
-  try(NativeLink link=new NativeLink(context)){
-   link.awaitFree();
+  try(NativeLink link=JointSpace.privateOnly(context)?null:new NativeLink(context)){
+   if(link!=null)link.awaitFree();
    AtomicFile rollback=journal(context);
    writeJournal(rollback,encode(snapshot(context,link)));
    try{
@@ -79,8 +79,8 @@ final class SettingsBackup {
   AtomicFile rollback=journal(context);
   if(!rollback.getBaseFile().exists())return;
   JSONObject previous=decode(rollback.readFully());
-  try(NativeLink link=new NativeLink(context)){
-   link.awaitFree();
+  try(NativeLink link=JointSpace.privateOnly(context)?null:new NativeLink(context)){
+   if(link!=null)link.awaitFree();
    apply(context,link,previous);
    rollback.delete();
   }
@@ -98,17 +98,21 @@ final class SettingsBackup {
    }
    preferences.put(store,values);
   }
+  if(link==null)return new JSONObject().put("version",2).put("preferences",preferences);
   JSONObject nativeState=link.snapshot("Off");
   for(String name:CREDENTIALS)if(!nativeState.has(name))nativeState.put(name,JSONObject.NULL);
   return new JSONObject().put("version",1).put("preferences",preferences).put("native",nativeState);
  }
 
  private static void apply(Context context,NativeLink link,JSONObject backup)throws Exception{
-  JSONObject nativeState=backup.getJSONObject("native");
-  link.restore(nativeState);
-  if(!link.rows("HueBridgeInfo").toString().equals(nativeState.getJSONArray("bridge").toString())||
-     !link.rows("HueGroupInfo").toString().equals(nativeState.getJSONArray("groups").toString()))
-   throw new IOException("Native settings verification failed");
+  if((link==null)!=(backup.getInt("version")==2))throw new IOException("Incompatible backup scope");
+  if(link!=null){
+   JSONObject nativeState=backup.getJSONObject("native");
+   link.restore(nativeState);
+   if(!link.rows("HueBridgeInfo").toString().equals(nativeState.getJSONArray("bridge").toString())||
+      !link.rows("HueGroupInfo").toString().equals(nativeState.getJSONArray("groups").toString()))
+    throw new IOException("Native settings verification failed");
+  }
   JSONObject preferences=backup.getJSONObject("preferences");
   for(String store:STORES){
    JSONObject values=preferences.getJSONObject(store);
@@ -133,7 +137,7 @@ final class SettingsBackup {
 
  private static JSONObject decode(byte[] data)throws Exception{
   JSONObject backup=new JSONObject(new String(BackupCipher.decrypt(data),StandardCharsets.UTF_8));
-  if(backup.getInt("version")!=1)throw new IOException("Unsupported backup version");
+  if(backup.getInt("version")!=1&&backup.getInt("version")!=2)throw new IOException("Unsupported backup version");
   JSONObject preferences=backup.getJSONObject("preferences");
   for(String store:STORES){
    JSONObject fields=preferences.getJSONObject(store);
@@ -148,6 +152,7 @@ final class SettingsBackup {
     throw new IOException("Invalid preference");
    }
   }
+  if(backup.getInt("version")==2)return backup;
   JSONObject state=backup.getJSONObject("native");
   for(String table:NATIVE_TABLES){
    JSONArray rows=state.getJSONArray(table);
