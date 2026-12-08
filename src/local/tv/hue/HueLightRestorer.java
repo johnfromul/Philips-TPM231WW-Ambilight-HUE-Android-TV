@@ -25,6 +25,9 @@ final class HueLightRestorer {
 
  String capture(int id)throws Exception {
   if(id<=0)throw new IllegalArgumentException("Invalid light ID");
+  return BrightnessCheck.retry(attempt->captureOnce(id,attempt),Thread::sleep);
+ }
+ private String captureOnce(int id,int attempt)throws Exception{
   JSONArray resources=api.lights();JSONObject found=null;
   for(int i=0;i<resources.length();i++){
    JSONObject v=resources.getJSONObject(i);
@@ -46,7 +49,7 @@ final class HueLightRestorer {
   int mirek=temperature==null?0:temperature.optInt("mirek",0);
   if("xy".equals(mode)&&xy==null || "ct".equals(mode)&&(temperature==null||!temperature.optBoolean("mirek_valid",false)))throw new IOException("Active color state unavailable");
   double brightness=found.getJSONObject("dimming").getDouble("brightness");
-  if(!legacy.has("bri")||Math.abs(legacy.getInt("bri")*100.0/254.0-brightness)>.8)throw new IOException("Light brightness changed while capturing");
+  BrightnessCheck.verify(id,attempt,legacy.optInt("bri",-1),brightness);
   if("xy".equals(mode)){
    JSONArray old=legacy.getJSONArray("xy");
    if(old.length()!=2||Math.abs(old.getDouble(0)-x)>.003||Math.abs(old.getDouble(1)-y)>.003)throw new IOException("Light color changed while capturing");

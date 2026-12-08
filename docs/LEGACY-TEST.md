@@ -1,8 +1,8 @@
 # Testing Direct Sync on older Philips Android TVs
 
-[Download 1.15-legacy1](https://raw.githubusercontent.com/johnfromul/Philips-TPM231WW-Ambilight-HUE-Android-TV/legacy-support/release/Ambilight-Hue-1.15-legacy1.apk) · [SHA-256](../release/SHA256SUMS-1.15-legacy1.txt)
+[Download 1.15-legacy2](https://raw.githubusercontent.com/johnfromul/Philips-TPM231WW-Ambilight-HUE-Android-TV/legacy-support/release/Ambilight-Hue-1.15-legacy2.apk) · [SHA-256](../release/SHA256SUMS-1.15-legacy2.txt)
 
-This experimental branch starts from the standard 1.15-test26a app. The first hardware target is the 2016 Philips 55POS901F/12 running Android TV 8.0 and QM161E.0.26.70.1. The firmware contains JointSpace handlers for PIN pairing, topology and colours. We still need to verify their behaviour on the TV. Other generations remain unverified.
+This experimental branch starts from the standard 1.15-test26a app. The first hardware target is the 2016 Philips 55POS901F/12 running Android TV 8.0 and QM161E.0.26.70.1. The firmware contains JointSpace handlers for PIN pairing, topology and colours. In legacy1, a tester paired by PIN and confirmed both colour sources with a V2 Bridge on this TV. Other generations remain unverified.
 
 ## What this build does
 
@@ -12,12 +12,20 @@ The app connects to the Hue Bridge over HTTPS for setup and sends colours throug
 
 On Android 8 and 9, or where neither the QR activity nor Air wizard is accessible, Native mode opens the original Philips wizard. This avoids sending newer Binder commands to an incompatible Philips service. Use the wizard or TV settings to switch native sync off. The app will not start Direct Sync unless it can confirm that native Hue is off and Ambilight is on.
 
-## First test on the POS901F
+## Changes in legacy2
 
-1. Install over the standard test26 or test26a. There is no need to reset the TV, app or Bridge. The package and signing certificate are unchanged. Android may refuse a downgrade to an earlier version code. Keep a backup before testing.
+* On QM161E the first launch hides the optional Air Accessibility helper if the Philips Air package is absent. If the package appears later, opening the app restores the helper listing. The app never grants Accessibility access.
+* In Light settings, briefly press OK on **Load areas** to refresh. Hold OK on the ⓘ button for the Philips Hue mobile instructions. The main screen no longer repeats this hint.
+* Separate messages identify a Bridge verification failure and an Entertainment area loading failure. An empty list has its own message.
+* Before streaming, the app checks each light's initial brightness using both Hue API versions. Missing V1 brightness or a disagreement above 0.8 percentage points triggers fresh reads after 350, 700 and 1200 ms. If the readings still disagree, startup fails safely. See `direct.light.snapshot.brightness` for the light ID, attempt and readings. V1 and V2 here are API versions on one Bridge.
+* For an upgrade test, keep your existing pairing. Select Automatic, run **Test TV colours**, try several stop/start cycles and verify standby and a full reboot separately. Test backup and restore by changing one harmless setting after backing up.
+
+## First setup on the POS901F
+
+1. Install over the previous legacy1, test26 or test26a. There is no need to reset the TV, app or Bridge. The package and signing certificate are unchanged. Android may refuse a downgrade to an earlier version code. Keep a backup before testing.
    ```powershell
    adb devices
-   adb install -r ".\Ambilight-Hue-1.15-legacy1.apk"
+   adb install -r ".\Ambilight-Hue-1.15-legacy2.apk"
    ```
 2. On Android 8 or 9, allow storage access if you want logs in the public Download folder. Check the firmware and model in the bottom right corner.
 3. Turn on Ambilight in Follow Video mode. Turn off the original Philips Ambilight + Hue sync. Start with the V2 Bridge. Create an Entertainment area in the Philips Hue mobile app with at least one compatible colour light.
@@ -28,7 +36,7 @@ On Android 8 and 9, or where neither the QR activity nor Air wizard is accessibl
 8. With sync stopped, open **Advanced settings → Direct sync colour source**. Compare **measured** and **processed** using the same video. Confirm the selection, check the source on the main screen and restart sync. Return to automatic selection afterwards. If both probes fail, the app offers the original wizard and keeps Direct Sync disabled. Retry after checking TV pairing and Ambilight.
 9. Once V2 works, repeat with the Pro if available. Record which Bridge and source were used. Please also test standby and a full reboot separately.
 
-Automatic selection prefers measured when both sources look equally usable. It can choose processed if measured fails or only returns static or black samples while processed shows activity. Short sequential samples cannot establish visual accuracy. You can force either source for comparison.
+When both sources look equally usable, Automatic prefers processed on QM161E and measured elsewhere. It can choose processed if measured fails or only returns static or black samples while processed shows activity. Short sequential samples cannot establish visual accuracy. You can force either source for comparison.
 
 ## Logs to send privately
 
@@ -37,19 +45,19 @@ Please include the time, TV model, firmware, selected source, Bridge model and t
 With storage permission on Android 8/9, or on Android 10 and later:
 
 ```powershell
-adb pull "/sdcard/Download/Ambilight+HUE/Diag/ambilight-hue-diagnostics.jsonl" ".\legacy1.jsonl"
+adb pull "/sdcard/Download/Ambilight+HUE/Diag/ambilight-hue-diagnostics.jsonl" ".\legacy2.jsonl"
 ```
 
 Without storage permission on Android 8/9:
 
 ```powershell
-adb pull "/sdcard/Android/data/local.tv.hue/files/Download/Ambilight+HUE/Diag/ambilight-hue-diagnostics.jsonl" ".\legacy1.jsonl"
+adb pull "/sdcard/Android/data/local.tv.hue/files/Download/Ambilight+HUE/Diag/ambilight-hue-diagnostics.jsonl" ".\legacy2.jsonl"
 ```
 
 If the file is missing, run this before reproducing the issue and stop with Ctrl+C afterwards:
 
 ```powershell
-adb logcat -v threadtime -T 1 HueDiagnostics:I RootSync:V AndroidRuntime:E "*:S" > legacy1-logcat.txt
+adb logcat -v threadtime -T 1 HueDiagnostics:I RootSync:V AndroidRuntime:E "*:S" > legacy2-logcat.txt
 ```
 
 Useful events include `pin.request.ok`, `pin.verified`, `probe.native_power`, `probe.ambilight_power`, `probe.topology`, `probe.measured`, `probe.processed`, `probe.selected`, `direct.source.selected` and `direct.source.window`. Do not share PINs, backups or credentials.
@@ -60,6 +68,8 @@ Where the app delegates native setup to the Philips wizard, backup, restore and 
 
 On Android 8/9 with storage permission the app uses `Download/Ambilight+HUE/Backup/`. Without it, backup and restore require a working Android document picker.
 
-## Validation before hardware testing
+## Hardware evidence and remaining tests
 
-The APK was signed and installed on a newer Android emulator. A simulated local HTTPS TV API exercised PIN entry including a leading zero, saved pairing across an app update, switching to processed when measured failed, and blocking startup when both responses were invalid. The automated suite covered 24 tests. Android 8, the real Philips PIN overlay, video colour output, light control, backup and reboot behaviour still need hardware testing.
+Legacy1 on the POS901F reported 3 left, 8 top, 3 right and no bottom zones. Both sources delivered about 20 samples per second in short observation windows. The tester found processed more intense. Two sessions streamed and were stopped manually. One subsequent attempt failed the pre-stream brightness check. The older log cannot distinguish missing brightness from conflicting readings.
+
+Legacy2 needs confirmation on the physical TV, including repeated starts, helper visibility, standby, reboot, backup restore and Bridge Pro. A successful Direct Sync test does not establish native Philips service compatibility.

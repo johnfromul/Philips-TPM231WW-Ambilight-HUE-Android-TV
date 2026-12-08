@@ -336,7 +336,8 @@ public final class RootSyncService extends Service {
        ?AIR_FRAME_LOST:"error_at_"+stage;
    android.util.Log.w("RootSync","Failed at "+stage+" ("+e.getClass().getSimpleName()+")");
    Diagnostics.error("root","root."+stage+".error",e);
-   if(e instanceof AmbilightAirSource.Unavailable)failureKey="air_unavailable";
+   if(e instanceof BrightnessCheck.Mismatch)failureKey="brightness_mismatch";
+   else if(e instanceof AmbilightAirSource.Unavailable)failureKey="air_unavailable";
    else if("zones".equals(stage))failureKey="zones_failed";
    else if("air_setup".equals(stage))failureKey="finish_air_setup";
    else if("area_configuration".equals(stage))failureKey="area";

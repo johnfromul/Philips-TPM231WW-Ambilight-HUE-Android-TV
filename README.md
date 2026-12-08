@@ -1,10 +1,10 @@
-# Legacy TV test branch · 1.15-legacy1
+# Legacy TV test branch · 1.15-legacy2
 
 **Experimental build for physical testing on older Philips Android TVs, starting with the 55POS901F.** Android TV 8.0 (API 26) is the installation minimum. Actual support depends on the TV firmware.
 
-[Download the signed test APK](https://raw.githubusercontent.com/johnfromul/Philips-TPM231WW-Ambilight-HUE-Android-TV/legacy-support/release/Ambilight-Hue-1.15-legacy1.apk) · [Setup, testing and diagnostic commands](docs/LEGACY-TEST.md) · [Checksum](release/SHA256SUMS-1.15-legacy1.txt)
+[Download the signed test APK](https://raw.githubusercontent.com/johnfromul/Philips-TPM231WW-Ambilight-HUE-Android-TV/legacy-support/release/Ambilight-Hue-1.15-legacy2.apk) · [Setup, testing and diagnostic commands](docs/LEGACY-TEST.md) · [Checksum](release/SHA256SUMS-1.15-legacy2.txt)
 
-This branch adds PIN pairing and JointSpace colour input for TVs without Ambilight Air. The app handles HTTPS and Hue Entertainment itself. Physical compatibility is pending. The older release descriptions below are retained for reference.
+This branch adds PIN pairing and JointSpace colour input for TVs without Ambilight Air. The app handles HTTPS and Hue Entertainment itself. A tester confirmed both JointSpace sources with a V2 Bridge on a 55POS901F/12 running QM161E.0.26.70.1 in legacy1. Legacy2 improves startup diagnostics and prefers processed on that firmware family. Bridge Pro and other generations still need hardware tests. The older release descriptions below are retained for reference.
 
 ---
 

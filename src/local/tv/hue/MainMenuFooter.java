@@ -17,8 +17,7 @@ final class MainMenuFooter extends LinearLayout {
   credits.setTextColor(Color.LTGRAY);credits.setTextSize(12);credits.setGravity(android.view.Gravity.START);credits.setPadding(24,4,24,12);
   setBaselineAligned(false);setOrientation(HORIZONTAL);setGravity(android.view.Gravity.BOTTOM);
   addView(credits,new LinearLayout.LayoutParams(0,-2,1));
-  String firmware=readProperty("ro.odm.tpvision.product.swver");
-  if(firmware.isEmpty())firmware=readProperty("ro.tpvision.product.swversion");
+  String firmware=Firmware.VALUE;
   String model=readProperty("persist.sys.set_type");if(model.isEmpty())model=android.os.Build.MODEL;
   String firmwareLabel="cs".equals(lang)?"Verze firmwaru":"de".equals(lang)?"Firmware-Version":"fr".equals(lang)?"Version du firmware":"es".equals(lang)?"Versión de firmware":"pl".equals(lang)?"Wersja oprogramowania":"Firmware version";
   String modelLabel="cs".equals(lang)?"Model zařízení":"de".equals(lang)?"Gerätemodell":"fr".equals(lang)?"Modèle":"es".equals(lang)?"Modelo":"pl".equals(lang)?"Model urządzenia":"Device model";
@@ -44,5 +43,13 @@ final class MainMenuFooter extends LinearLayout {
   }catch(RuntimeException ignored){}
   deviceDetails.setText(deviceFirmware+"\n"+deviceModel+"\nIP: "+ip);
  }
+ private static final class Firmware {
+  static final String VALUE=detect();
+  static String detect(){
+   String value=readProperty("ro.odm.tpvision.product.swver");
+   return value.isEmpty()?readProperty("ro.tpvision.product.swversion"):value;
+  }
+ }
+ static boolean qm161(){return Firmware.VALUE.matches("(?i)QM161E([._-].*)?");}
  private static String readProperty(String key){Process process=null;try{process=new ProcessBuilder("/system/bin/getprop",key).start();if(!process.waitFor(1,java.util.concurrent.TimeUnit.SECONDS))return "";byte[] b=new byte[256];int n=process.getInputStream().read(b);return n<0?"":new String(b,0,n,"UTF-8").trim();}catch(Exception e){return "";}finally{if(process!=null)process.destroy();}}
 }

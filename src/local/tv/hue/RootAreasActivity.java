@@ -73,6 +73,7 @@ public final class RootAreasActivity extends Activity {
  @Override public void onCreate(Bundle state){
   super.onCreate(state);
   Diagnostics.init(this);
+  AirCapability.updateHelper(this);
   airAvailable=AirCapability.available(this);
 
   if(state!=null)focusedAction=state.getInt("focused_action",2);
@@ -166,7 +167,6 @@ public final class RootAreasActivity extends Activity {
   Button lightsBack=new Button(this);lightsBack.setText(Strings.get(this,"back"));lightsPanel.addView(lightsBack);lightsBack.setOnClickListener(v->showLights(false));
   stop=new Button(this);stop.setText(DirectText.get(this,"stop"));
   status=new TextView(this);status.setTextColor(Color.WHITE);mainStatusIndex=layout.getChildCount();layout.addView(status,new LinearLayout.LayoutParams(-1,-2));
-  TextView stopHint=new TextView(this);stopHint.setText(DirectText.get(this,"stop_hint"));stopHint.setTextColor(Color.LTGRAY);stopHint.setGravity(Gravity.CENTER_HORIZONTAL);layout.addView(stopHint);
   Button language=new Button(this);
   String[] languages=languageLabels();
   language.setText(DirectText.get(this,"language")+": "+languages[Math.max(0,languageIndex())]+"  ▾");
@@ -216,6 +216,14 @@ public final class RootAreasActivity extends Activity {
   page.addView(screen,new LinearLayout.LayoutParams(-1,0,1));
   footer=new MainMenuFooter(this);page.addView(footer,new LinearLayout.LayoutParams(-1,-2));
   setContentView(page);
+  InfoBadge.attach(load,14);
+  load.setOnLongClickListener(v->{
+   new android.app.AlertDialog.Builder(this).setTitle(load.getText())
+     .setMessage(SetupStrings.get(this,"area_help"))
+     .setPositiveButton(Strings.get(this,"back"),null)
+     .setOnDismissListener(dialog->load.requestFocus()).show();
+   return true;
+  });
   load.setOnClickListener(v->loadAreas());
   start.setOnClickListener(v->startSession());
   save.setOnClickListener(v->{if(saveSelection()){smoothingNotice.setVisibility(android.view.View.INVISIBLE);showLights(false);status.setText(DirectText.get(this,"saved"));}});
@@ -623,9 +631,11 @@ public final class RootAreasActivity extends Activity {
    return;
   }
   worker.execute(()->{
+   String stage="bridge_check_failed";
    try{
     HueEntertainmentApi api=new HueEntertainmentApi(this,host,key);
     boolean labelChanged=DirectBridgeProfiles.cacheIdentity(this,mac,api.verifyBridge(mac));
+    stage="area_read_failed";
     JSONArray data=api.areas();
     ArrayList<String> ids=new ArrayList<>(),names=new ArrayList<>();
     for(int i=0;i<data.length();i++){
@@ -647,7 +657,15 @@ public final class RootAreasActivity extends Activity {
      load.setEnabled(true);
      status.setText(names.isEmpty()?DirectText.get(this,"no_areas"):"");
     });
-   }catch(Exception e){Diagnostics.error("direct","direct.areas.load.error",e);show(DirectText.get(this,"loading_failed"));runOnUiThread(()->{if(!isDestroyed())load.setEnabled(true);});}
+   }catch(Exception e){
+    String failure=stage;
+    Diagnostics.error("direct","direct.areas.load."+failure,e);
+    runOnUiThread(()->{
+     if(isDestroyed()||!mac.equals(DirectBridgeProfiles.current(this).getString("mac","")))return;
+     status.setText(SetupStrings.get(this,failure));
+     load.setEnabled(true);
+    });
+   }
   });
  }
  private boolean saveSelection(){

@@ -62,11 +62,16 @@ final class JointSpace {
   return result;
  }
  static String choose(String mode,Sample measured,Sample processed){
+  return choose(mode,measured,processed,false);
+ }
+ static String choose(String mode,Sample measured,Sample processed,boolean preferProcessed){
   if("processed".equals(mode))return processed.usable()?"processed":null;
   if("measured".equals(mode))return measured.usable()?"measured":null;
   // A static image or a black scene is valid. Prefer changing samples when available.
   if(processed.usable()&&(!measured.usable()||measured.changes==0&&processed.changes>0
       ||measured.lit==0&&processed.lit>0))return "processed";
+  if(preferProcessed&&processed.usable()&&!(processed.changes==0&&measured.changes>0)
+      &&!(processed.lit==0&&measured.lit>0))return "processed";
   return measured.usable()?"measured":null;
  }
  static String probe(Context c)throws Exception{
@@ -81,7 +86,7 @@ final class JointSpace {
   int[] sizes=topology(api.getAmbilightTopology());
   Diagnostics.event("zones","probe.topology","left,top,right,bottom="+Arrays.toString(sizes));
   Sample measured=sample(c,sizes,false),processed=sample(c,sizes,true);
-  String source=choose(selected(c),measured,processed);
+  String source=choose(selected(c),measured,processed,MainMenuFooter.qm161());
   if(source==null)throw new IOException("No readable colour source");
   c.getSharedPreferences("zone_probe",0).edit().putString("source",source).apply();
   Diagnostics.event("zones","probe.selected","mode="+selected(c)+" source="+source);

@@ -6,6 +6,7 @@ final class DirectText {
   String l=c.getResources().getConfiguration().locale.getLanguage();int i="cs".equals(l)?0:"de".equals(l)?2:"fr".equals(l)?3:"es".equals(l)?4:"pl".equals(l)?5:1;
   String[] a;
   switch(key){
+   case "brightness_mismatch":
    case "zones_failed":return SetupStrings.get(c,key);
    case "air_not_supported_short":a=new String[]{"není dostupný na této TV","unavailable on this TV","auf diesem Fernseher nicht verfügbar","indisponible sur ce téléviseur","no disponible en este televisor","niedostępny na tym telewizorze"};break;
    case "air_not_supported":a=new String[]{
@@ -146,14 +147,6 @@ final class DirectText {
    case "native_off":a=new String[]{"Vypněte nativní synchronizaci Hue a zkuste to znovu.","Turn off native Hue synchronization and try again.","Native Hue-Synchronisierung ausschalten und erneut versuchen.","Désactivez la synchronisation Hue native et réessayez.","Desactive la sincronización Hue nativa e inténtelo de nuevo.","Wyłącz natywną synchronizację Hue i spróbuj ponownie."};break;
    case "ambilight_on":a=new String[]{"Zapněte Ambilight na televizoru a zkuste to znovu.","Turn on TV Ambilight and try again.","TV-Ambilight einschalten und erneut versuchen.","Activez Ambilight sur le téléviseur et réessayez.","Active Ambilight en el televisor e inténtelo de nuevo.","Włącz Ambilight w telewizorze i spróbuj ponownie."};break;
    case "start":a=new String[]{"Spustit přímou synchronizaci","Start direct synchronization","Direkte Synchronisierung starten","Démarrer la synchronisation directe","Iniciar sincronización directa","Uruchom synchronizację bezpośrednią"};break;
-   case "stop_hint":a=new String[]{
-    "Chování světel po zastavení nastavíte v mobilní aplikaci Philips Hue u vybrané zábavní oblasti.",
-    "Set what the lights do after stopping in the Philips Hue mobile app, under the selected Entertainment area.",
-    "Das Verhalten der Lampen nach dem Stopp stellen Sie in der mobilen Philips-Hue-App für den gewählten Hue-Entertainment-Bereich ein.",
-    "Réglez le comportement des lumières à l’arrêt dans la zone de divertissement sélectionnée dans l’application mobile Philips Hue.",
-    "Configura qué hacen las luces al detener la sincronización en el área de entretenimiento seleccionada en la aplicación móvil Philips Hue.",
-    "Zachowanie świateł po zatrzymaniu ustawisz w aplikacji mobilnej Philips Hue, w wybranym obszarze rozrywki."
-   };break;
    case "stop":a=new String[]{"Zastavit synchronizaci","Stop synchronization","Synchronisierung stoppen","Arrêter la synchronisation","Detener la sincronización","Zatrzymaj synchronizację"};break;
    case "load_areas":a=new String[]{"Načíst oblasti","Load areas","Bereiche laden","Charger les zones","Cargar zonas","Wczytaj strefy"};break;
    case "load_lights":a=new String[]{"Načíst žárovky","Load lights","Lampen laden","Charger les lumières","Cargar luces","Wczytaj światła"};break;
@@ -175,7 +168,6 @@ final class DirectText {
    case "busy":a=new String[]{"Nejprve zastavte přímou synchronizaci a dokončete obnovu.","Stop direct synchronization and complete recovery first.","Zuerst die direkte Synchronisierung stoppen und die Wiederherstellung abschließen.","Arrêtez la synchronisation directe et terminez la restauration.","Detenga la sincronización directa y complete la restauración.","Najpierw zatrzymaj synchronizację bezpośrednią i zakończ przywracanie."};break;
    case "area":a=new String[]{"Vyberte oblast.","Select an area.","Hue-Entertainment-Bereich auswählen.","Choisissez une zone.","Seleccione una zona.","Wybierz strefę."};break;
    case "lights":a=new String[]{"Načtěte zónu s 1–10 podporovanými světly.","Load an area with 1–10 supported lights.","Laden Sie einen Bereich mit 1–10 unterstützten Lampen.","Chargez une zone avec 1 à 10 lumières compatibles.","Cargue una zona con 1 a 10 luces compatibles.","Wczytaj strefę z 1–10 obsługiwanymi światłami."};break;
-   case "loading_failed":a=new String[]{"Načtení selhalo.","Loading failed.","Laden fehlgeschlagen.","Échec du chargement.","Error al cargar.","Wczytywanie nie powiodło się."};break;
    case "recovery":a=new String[]{"Je nutné obnovit světla.","Light recovery is required.","Die Lampen müssen wiederhergestellt werden.","La restauration des lumières est nécessaire.","Es necesario restaurar las luces.","Wymagane jest przywrócenie świateł."};break;
    case "running":a=new String[]{"Přímá synchronizace běží.","Direct synchronization is running.","Direkte Synchronisierung läuft.","La synchronisation directe est active.","La sincronización directa está activa.","Synchronizacja bezpośrednia działa."};break;
    case "recovery_title":a=new String[]{"Obnovení světel","Restore lights","Lampen wiederherstellen","Restaurer les lumières","Restaurar luces","Przywracanie świateł"};break;

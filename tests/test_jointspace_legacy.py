@@ -13,6 +13,7 @@ class LegacySources(unittest.TestCase):
             'Harness.java': '''package local.tv.hue;
 import android.content.Context;
 import org.json.JSONObject;
+class MainMenuFooter {static boolean qm161(){return false;}}
 class AirCapability {static boolean available(Context c){return false;}}
 class QrPairingActivity {static boolean hasQr(Context c){return false;}}
 class Diagnostics {static void error(String a,String b,Exception e){} static void event(String a,String b,String c){}}
@@ -29,6 +30,11 @@ public class Harness {
   p.frames=4;check("processed".equals(JointSpace.choose("auto",m,p)));
   check(JointSpace.choose("measured",m,p)==null);
   m.frames=4;check("measured".equals(JointSpace.choose("auto",m,p)));
+  check("processed".equals(JointSpace.choose("auto",m,p,true)));
+  check("measured".equals(JointSpace.choose("measured",m,p,true)));
+  m.changes=1;check("measured".equals(JointSpace.choose("auto",m,p,true)));
+  p.frames=0;check("measured".equals(JointSpace.choose("auto",m,p,true)));
+  p.frames=4;m.changes=0;
   p.changes=2;check("processed".equals(JointSpace.choose("auto",m,p)));
   check("measured".equals(JointSpace.choose("measured",m,p)));
   m.changes=2;check("processed".equals(JointSpace.choose("processed",m,p)));
