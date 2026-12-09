@@ -1,6 +1,15 @@
 # Testing Direct Sync on older Philips Android TVs
 
-[Download 1.15-legacy3](https://raw.githubusercontent.com/johnfromul/Philips-TPM231WW-Ambilight-HUE-Android-TV/legacy-support/release/Ambilight-Hue-1.15-legacy3.apk) · [SHA-256](../release/SHA256SUMS-1.15-legacy3.txt)
+[Download 1.15-legacy4](https://raw.githubusercontent.com/johnfromul/Philips-TPM231WW-Ambilight-HUE-Android-TV/legacy-support/release/Ambilight-Hue-1.15-legacy4.apk) · [SHA-256](../release/SHA256SUMS-1.15-legacy4.txt)
+
+**Testing the in-app update? Start with [1.15-legacy3](https://raw.githubusercontent.com/johnfromul/Philips-TPM231WW-Ambilight-HUE-Android-TV/legacy-support/release/Ambilight-Hue-1.15-legacy3.apk).** Install it over your current app with `adb install -r ".\Ambilight-Hue-1.15-legacy3.apk"`. Do not install legacy4 manually for this test.
+
+1. Stop sync. Open **Advanced settings → Check for updates**. With beta off, check that no newer version is offered.
+2. Open the dialog again, select **Include beta versions** and check again. Accept **1.15-legacy4** and confirm the Android installer. If Android asks for permission, allow this source and repeat the check.
+3. Reopen the app and verify the version, language, pairing, light settings and beta preference. Check once more. Legacy4 should no longer be offered.
+4. Start and stop Direct Sync. If anything fails, note the time and copy the entire diagnostic folder.
+
+Legacy3 (97) and legacy4 (98) have the same features. The version increment makes this an in-place update test. Both include the changes from legacy2.
 
 This experimental branch starts from the standard 1.15-test26a app. The first hardware target is the 2016 Philips 55POS901F/12 running Android TV 8.0 and QM161E.0.26.70.1. The firmware contains JointSpace handlers for PIN pairing, topology and colours. In legacy1, a tester paired by PIN and confirmed both colour sources with a V2 Bridge on this TV. Other generations still need individual tests. Zone counts are read from each TV and can vary by model and screen size. The 55POS901F/12 reported 14 zones and the 65OLED909/12 reported 23.
 
@@ -35,7 +44,7 @@ The newest diagnostic file is `ambilight-hue-diagnostics.jsonl`. Archives run fr
 1. Install over the previous Legacy build, test26 or test26a. There is no need to reset the TV, app or Bridge. The package and signing certificate are unchanged. Android may refuse a downgrade to an earlier version code. Keep a backup before testing.
    ```powershell
    adb devices
-   adb install -r ".\Ambilight-Hue-1.15-legacy3.apk"
+   adb install -r ".\Ambilight-Hue-1.15-legacy4.apk"
    ```
 2. On Android 8 or 9, allow storage access if you want logs in the public Download folder. Check the firmware and model in the bottom right corner.
 3. Turn on Ambilight in Follow Video mode. Turn off the original Philips Ambilight + Hue sync. Start with the V2 Bridge. Create an Entertainment area in the Philips Hue mobile app with at least one compatible colour light.

@@ -1,8 +1,17 @@
-# Legacy TV test branch · 1.15-legacy3
+# Legacy TV test branch · 1.15-legacy4
 
 **Experimental build for physical testing on older Philips Android TVs, starting with the 55POS901F.** Android TV 8.0 (API 26) is the installation minimum. Actual support depends on the TV firmware.
 
-[Download the signed test APK](https://raw.githubusercontent.com/johnfromul/Philips-TPM231WW-Ambilight-HUE-Android-TV/legacy-support/release/Ambilight-Hue-1.15-legacy3.apk) · [Setup, testing and diagnostic commands](docs/LEGACY-TEST.md) · [Checksum](release/SHA256SUMS-1.15-legacy3.txt)
+[Download the signed test APK](https://raw.githubusercontent.com/johnfromul/Philips-TPM231WW-Ambilight-HUE-Android-TV/legacy-support/release/Ambilight-Hue-1.15-legacy4.apk) · [Setup, testing and diagnostic commands](docs/LEGACY-TEST.md) · [Checksum](release/SHA256SUMS-1.15-legacy4.txt)
+
+**Testing the in-app update? Start with [1.15-legacy3](https://raw.githubusercontent.com/johnfromul/Philips-TPM231WW-Ambilight-HUE-Android-TV/legacy-support/release/Ambilight-Hue-1.15-legacy3.apk).** Install it over your current app with `adb install -r ".\Ambilight-Hue-1.15-legacy3.apk"`. Do not install legacy4 manually for this test.
+
+1. Stop sync. Open **Advanced settings → Check for updates**. With beta off, check that no newer version is offered.
+2. Open the dialog again, select **Include beta versions** and check again. Accept **1.15-legacy4** and confirm the Android installer. If Android asks for permission, allow this source and repeat the check.
+3. Reopen the app and verify the version, language, pairing, light settings and beta preference. Check once more. Legacy4 should no longer be offered.
+4. Start and stop Direct Sync. If anything fails, note the time and copy the entire diagnostic folder.
+
+Legacy3 (97) and legacy4 (98) have the same features. The version increment makes this an in-place update test. Both include the changes from legacy2.
 
 **Legacy3 adds opt-in beta updates and ten rotating diagnostic files.** Its updater only checks this branch. There is currently no stable Legacy release.
 
