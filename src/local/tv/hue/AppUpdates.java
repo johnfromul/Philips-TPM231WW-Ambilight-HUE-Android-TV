@@ -10,35 +10,28 @@ import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.provider.Settings;
-import org.json.JSONArray;
-import org.json.JSONObject;
 
 import java.io.*;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 final class AppUpdates {
-    private static final String REPO = "johnfromul/Philips-TPM231WW-Ambilight-HUE-Android-TV";
-    private static final String API = "https://api.github.com/repos/" + REPO;
-    private static final String DOWNLOAD = "https://github.com/" + REPO + "/releases/download/";
     private static final int LIMIT = 64 * 1024 * 1024;
-    private static final Pattern VERSION = Pattern.compile(
-            "^v?(\\d+(?:\\.\\d+)*)([a-z]?)(?:_.*)?$", Pattern.CASE_INSENSITIVE);
     private static boolean busy;
 
     static String label(Context activity, String key) {
         String[] values;
         switch (key) {
+            case "beta": values = new String[]{"Zahrnout také beta verze", "Include beta versions", "Auch Betaversionen berücksichtigen", "Inclure les versions bêta", "Incluir versiones beta", "Uwzględnij wersje beta"}; break;
+            case "installed": values = new String[]{"Nainstalovaná verze", "Installed version", "Installierte Version", "Version installée", "Versión instalada", "Zainstalowana wersja"}; break;
+            case "only": values = new String[]{"Pouze aktualizace aplikace Legacy", "Legacy updates only", "Nur Updates für Legacy", "Mises à jour Legacy uniquement", "Solo actualizaciones de Legacy", "Tylko aktualizacje Legacy"}; break;
+            case "current": values = new String[]{"Pro zvolený typ aktualizací není dostupná novější verze Legacy.", "No newer Legacy version is available with these settings.", "Mit dieser Auswahl ist keine neuere Legacy-Version verfügbar.", "Aucune version Legacy plus récente avec ces réglages.", "No hay una versión Legacy más reciente con esta selección.", "Brak nowszej wersji Legacy dla tych ustawień."}; break;
+            case "checking": values = new String[]{"Kontroluji aktualizace Legacy na GitHubu…", "Checking GitHub for Legacy updates…", "Suche auf GitHub nach Legacy-Updates …", "Recherche de mises à jour Legacy sur GitHub…", "Buscando actualizaciones de Legacy en GitHub…", "Sprawdzanie aktualizacji Legacy w GitHub…"}; break;
             case "check": values = new String[]{"Zkontrolovat aktualizace", "Check for updates", "Nach Updates suchen", "Rechercher des mises à jour", "Buscar actualizaciones", "Sprawdź aktualizacje"}; break;
-            case "current": values = new String[]{"Vaše verze této aplikace je aktuální.", "Your version of this app is up to date.", "Ihre App-Version ist aktuell.", "Votre version de l’application est à jour.", "Tu versión de la aplicación está actualizada.", "Masz aktualną wersję aplikacji."}; break;
             case "available": values = new String[]{"Je dostupná verze %s. Chcete ji stáhnout a nainstalovat? Vaše nastavení zůstane uložené.", "Version %s is available. Download and install it? Your settings will be preserved.", "Version %s ist verfügbar. Möchten Sie sie herunterladen und installieren? Ihre Einstellungen bleiben erhalten.", "La version %s est disponible. Voulez-vous la télécharger et l’installer ? Vos réglages seront conservés.", "La versión %s está disponible. ¿Quieres descargarla e instalarla? Se conservarán tus ajustes.", "Dostępna jest wersja %s. Pobrać i zainstalować? Twoje ustawienia zostaną zachowane."}; break;
             case "install": values = new String[]{"Stáhnout a aktualizovat", "Download and update", "Herunterladen und aktualisieren", "Télécharger et mettre à jour", "Descargar y actualizar", "Pobierz i zaktualizuj"}; break;
             case "permission": values = new String[]{"Povolte této aplikaci instalaci z neznámého zdroje a potom znovu zkontrolujte aktualizace.", "Allow this app to install from this source, then check for updates again.", "Erlauben Sie Installationen aus dieser Quelle und suchen Sie erneut nach Updates.", "Autorisez l’installation depuis cette source, puis recherchez à nouveau les mises à jour.", "Permite instalar desde esta fuente y vuelve a buscar actualizaciones.", "Zezwól na instalowanie z tego źródła i ponownie sprawdź aktualizacje."}; break;
-            case "checking": values = new String[]{"Kontroluji vydání na GitHubu…", "Checking GitHub releases…", "GitHub-Veröffentlichungen werden geprüft …", "Recherche de versions sur GitHub…", "Consultando las versiones en GitHub…", "Sprawdzanie wersji w GitHub…"}; break;
             case "downloading": values = new String[]{"Stahuji a ověřuji aktualizaci…", "Downloading and verifying the update…", "Das Update wird heruntergeladen und geprüft …", "Téléchargement et vérification de la mise à jour…", "Descargando y verificando la actualización…", "Pobieranie i weryfikowanie aktualizacji…"}; break;
             default: values = new String[]{"Aktualizaci se nepodařilo ověřit nebo zahájit.", "Could not verify or start the update.", "Das Update konnte nicht geprüft oder gestartet werden.", "Impossible de vérifier ou de lancer la mise à jour.", "No se pudo verificar o iniciar la actualización.", "Nie udało się zweryfikować ani rozpocząć aktualizacji."};
         }
@@ -52,50 +45,55 @@ final class AppUpdates {
         }
     }
 
+    private static long code(PackageInfo info) {
+        return android.os.Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
+    }
+
     static void check(Activity activity) {
+        android.content.SharedPreferences prefs = activity.getSharedPreferences("legacy_updates", 0);
+        android.widget.CheckBox beta = new android.widget.CheckBox(activity);
+        int dp = Math.round(16 * activity.getResources().getDisplayMetrics().density);
+        android.widget.FrameLayout row = new android.widget.FrameLayout(activity);
+        row.setPadding(dp,dp/2,dp,dp/2);
+        row.addView(beta, new android.widget.FrameLayout.LayoutParams(-1,-2));
+        beta.setText(label(activity, "beta"));
+        beta.setTextColor(android.graphics.Color.WHITE);
+        beta.setOnFocusChangeListener((v,focused) -> v.setBackgroundColor(focused
+                ? android.graphics.Color.rgb(40,105,170) : android.graphics.Color.rgb(48,55,68)));
+        beta.setChecked(prefs.getBoolean("beta", false));
+        beta.setOnCheckedChangeListener((v, checked) -> prefs.edit().putBoolean("beta", checked).apply());
+        String installed;
+        try { installed = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionName; }
+        catch (PackageManager.NameNotFoundException e) { message(activity,"error"); return; }
+        AlertDialog dialog = new AlertDialog.Builder(activity)
+                .setTitle(label(activity, "check"))
+                .setMessage(label(activity, "installed")+" · "+installed+"\n"+label(activity, "only"))
+                .setView(row)
+                .setNegativeButton(Strings.get(activity, "back"), null)
+                .setPositiveButton(label(activity, "check"), (d,w) -> lookup(activity,beta.isChecked()))
+                .show();
+        beta.requestFocus();
+    }
+
+    private static void lookup(Activity activity, boolean beta) {
         run(activity, "checking", () -> {
             PackageInfo installed = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0);
-            JSONObject release = json(API + "/releases/latest");
-            String tag = release.getString("tag_name");
-            if (!release.getBoolean("draft") && !release.getBoolean("prerelease")
-                    && compare(tag, installed.versionName) > 0) {
-                String status = json(API + "/compare/" + Uri.encode(tag) + "...main").getString("status");
-                if ("identical".equals(status) || "ahead".equals(status)) {
-                    String asset = apkAsset(release.getJSONArray("assets"));
-                    return () -> new AlertDialog.Builder(activity)
-                            .setMessage(String.format(label(activity, "available"), tag))
-                            .setNegativeButton(Strings.get(activity, "cancel"), null)
-                            .setPositiveButton(label(activity, "install"), (d, w) -> install(activity, asset))
-                            .show();
-                }
-            }
-            return () -> message(activity, "current");
+            ByteArrayOutputStream index = new ByteArrayOutputStream();
+            fetch(LegacyUpdates.BASE+"updates.properties", index, 16384);
+            LegacyUpdates item = LegacyUpdates.select(new ByteArrayInputStream(index.toByteArray()),beta,code(installed));
+            Diagnostics.event("update","update.checked","installed="+code(installed)+" beta="+beta
+                    +" candidate="+(item==null?"none":item.code));
+            if (item==null) return () -> message(activity,"current");
+            String name=item.version+("beta".equals(item.channel)?" (beta)":"");
+            return () -> new AlertDialog.Builder(activity)
+                    .setMessage(String.format(label(activity, "available"), name))
+                    .setNegativeButton(Strings.get(activity, "cancel"), null)
+                    .setPositiveButton(label(activity, "install"), (d,w) -> install(activity,item))
+                    .show();
         });
     }
 
-    private static String apkAsset(JSONArray assets) throws Exception {
-        for (int i = 0; i < assets.length(); i++) {
-            JSONObject item = assets.getJSONObject(i);
-            String name = item.getString("name");
-            String url = item.getString("browser_download_url");
-            if (name.matches("(?i)ambilight[-_]hue[-_].*\\.apk") && url.startsWith(DOWNLOAD)) return url;
-        }
-        throw new IOException("Release contains no app APK");
-    }
-
-    static int compare(String first, String second) throws IOException {
-        Matcher left = VERSION.matcher(first), right = VERSION.matcher(second);
-        if (!left.matches() || !right.matches()) throw new IOException("Unsupported release version");
-        String[] a = left.group(1).split("\\."), b = right.group(1).split("\\.");
-        for (int i = 0; i < Math.max(a.length, b.length); i++) {
-            int result = Integer.compare(i < a.length ? Integer.parseInt(a[i]) : 0,
-                    i < b.length ? Integer.parseInt(b[i]) : 0);
-            if (result != 0) return result;
-        }
-        return left.group(2).compareToIgnoreCase(right.group(2));
-    }
-
-    private static void install(Activity activity, String asset) {
+    private static void install(Activity activity, LegacyUpdates item) {
         PackageManager manager = activity.getPackageManager();
         if (!manager.canRequestPackageInstalls()) {
             new AlertDialog.Builder(activity).setMessage(label(activity, "permission"))
@@ -113,20 +111,21 @@ final class AppUpdates {
         run(activity, "downloading", () -> {
             File apk = File.createTempFile("hue-update-", ".apk", activity.getCacheDir());
             try {
-                try (OutputStream output = new FileOutputStream(apk)) { fetch(asset, output, LIMIT); }
+                try (OutputStream output = new FileOutputStream(apk)) { fetch(item.url(), output, LIMIT); }
+                item.verify(apk);
                 boolean modern = android.os.Build.VERSION.SDK_INT >= 28;
                 int flags = modern ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
                 PackageInfo installed = manager.getPackageInfo(activity.getPackageName(), flags);
                 PackageInfo candidate = manager.getPackageArchiveInfo(apk.getPath(), flags);
                 if (candidate == null || !installed.packageName.equals(candidate.packageName)
-                        || (modern ? candidate.getLongVersionCode() < installed.getLongVersionCode() : candidate.versionCode < installed.versionCode)
-                        || compare(candidate.versionName, installed.versionName) <= 0
+                        || !item.matches(candidate.versionName,code(candidate),code(installed))
                         || !(modern ? Arrays.equals(candidate.signingInfo.getApkContentsSigners(),
                                 installed.signingInfo.getApkContentsSigners())
                                 : candidate.signatures!=null && candidate.signatures.length>0 &&
                                   Arrays.equals(candidate.signatures,installed.signatures))) {
                     throw new IOException("APK identity, signature or version mismatch");
                 }
+                Diagnostics.event("update","update.verified","versionCode="+item.code);
                 submit(activity, apk);
             } finally {
                 apk.delete();
@@ -160,22 +159,18 @@ final class AppUpdates {
         }
     }
 
-    private static JSONObject json(String url) throws Exception {
-        ByteArrayOutputStream output = new ByteArrayOutputStream();
-        fetch(url, output, 2 * 1024 * 1024);
-        return new JSONObject(new String(output.toByteArray(), StandardCharsets.UTF_8));
-    }
-
     private static void fetch(String address, OutputStream output, long limit) throws IOException {
         URL url = new URL(address);
         for (int redirects = 0; redirects < 5; redirects++) {
-            if (!"https".equals(url.getProtocol()) || !(url.getHost().equals("api.github.com")
-                    || url.getHost().equals("github.com") || url.getHost().endsWith(".githubusercontent.com"))) {
+            if (!"https".equals(url.getProtocol()) || !"raw.githubusercontent.com".equals(url.getHost())
+                    || !url.toString().startsWith(LegacyUpdates.BASE)) {
                 throw new IOException("Unexpected GitHub host");
             }
             HttpURLConnection connection = (HttpURLConnection) url.openConnection();
-            connection.setConnectTimeout(8000);
-            connection.setReadTimeout(12000);
+            connection.setUseCaches(false);
+            connection.setRequestProperty("Cache-Control","no-cache");
+            connection.setConnectTimeout(12000);
+            connection.setReadTimeout(30000);
             connection.setInstanceFollowRedirects(false);
             connection.setRequestProperty("User-Agent", "Ambilight-Hue-Android-TV");
             try {
@@ -186,7 +181,10 @@ final class AppUpdates {
                     url = new URL(url, location);
                     continue;
                 }
-                if (code != 200) throw new IOException("GitHub HTTP " + code);
+                if (code != 200) {
+                    Diagnostics.event("update","update.http.error","status="+code);
+                    throw new IOException("GitHub HTTP " + code);
+                }
                 try (InputStream input = connection.getInputStream()) { transfer(input, output, limit); }
                 return;
             } finally {
@@ -217,7 +215,7 @@ final class AppUpdates {
             Runnable result;
             try { result = work.execute(); }
             catch (Exception error) {
-                Diagnostics.event(Diagnostics.id(), "update.error", error.getClass().getSimpleName());
+                Diagnostics.error("update", "update."+stage+".error", error);
                 result = () -> message(activity, "error");
             }
             Runnable show = result;

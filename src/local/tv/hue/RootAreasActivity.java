@@ -73,6 +73,10 @@ public final class RootAreasActivity extends Activity {
  @Override public void onCreate(Bundle state){
   super.onCreate(state);
   Diagnostics.init(this);
+  try{
+   android.content.pm.PackageInfo app=getPackageManager().getPackageInfo(getPackageName(),0);
+   Diagnostics.event("app","app.open","version="+app.versionName+" api="+android.os.Build.VERSION.SDK_INT);
+  }catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
   AirCapability.updateHelper(this);
   airAvailable=AirCapability.available(this);
 

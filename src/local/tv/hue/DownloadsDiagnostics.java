@@ -1,108 +1,129 @@
 package local.tv.hue;
 
-import android.content.ContentResolver;
-import android.content.ContentValues;
-import android.content.Context;
-import android.content.SharedPreferences;
+import android.content.*;
 import android.net.Uri;
-import android.os.Build;
-import android.os.Environment;
+import android.os.*;
 import android.provider.MediaStore;
 import android.util.Log;
-import java.io.FileNotFoundException;
-import java.io.IOException;
-import java.io.OutputStream;
-import java.nio.charset.StandardCharsets;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
+import java.io.*;
+import java.util.Locale;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** Publishes the bounded private diagnostic history without blocking callers on MediaStore. */
+/** Mirror the private ring off the UI thread. Append only new bytes between rotations. */
 final class DownloadsDiagnostics {
- private static final String NAME="ambilight-hue-diagnostics.jsonl";
  private static final String PATH=Environment.DIRECTORY_DOWNLOADS+"/Ambilight+HUE/Diag/";
- private static final String URI_KEY="downloads_uri";
  private final Context context;
  private final ScheduledExecutorService worker=Executors.newSingleThreadScheduledExecutor();
  private final AtomicBoolean scheduled=new AtomicBoolean();
+ private final long[] inode=new long[Diagnostics.COUNT],written=new long[Diagnostics.COUNT];
+ private final String[] destination=new String[Diagnostics.COUNT];
  private boolean reportedFailure;
-
  DownloadsDiagnostics(Context context){this.context=context.getApplicationContext();}
-
  void changed(){
-  if(scheduled.compareAndSet(false,true)){
-   worker.schedule(this::publish,2,TimeUnit.SECONDS);
-  }
+  if(scheduled.compareAndSet(false,true))worker.schedule(this::publish,2,TimeUnit.SECONDS);
  }
-
  private void publish(){
-  // Events arriving after this point schedule the next snapshot.
   scheduled.set(false);
   try{
-   byte[] snapshot=Diagnostics.export().getBytes(StandardCharsets.UTF_8);
-   if(snapshot.length==0)return;
-   if(Build.VERSION.SDK_INT<29){
-    java.io.File base=context.getExternalFilesDir(null);
-    if(context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)==android.content.pm.PackageManager.PERMISSION_GRANTED)
-     base=Environment.getExternalStorageDirectory();
-    if(base==null)throw new IOException("Storage unavailable");
-    java.io.File dir=new java.io.File(base,PATH);
-    if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Diagnostic folder unavailable");
-    android.util.AtomicFile target=new android.util.AtomicFile(new java.io.File(dir,NAME));
-    java.io.FileOutputStream stream=target.startWrite();
-    try{stream.write(snapshot);target.finishWrite(stream);}
-    catch(IOException e){target.failWrite(stream);throw e;}
-    reportedFailure=false;
-    return;
-   }
-   ContentResolver resolver=context.getContentResolver();
-   SharedPreferences prefs=context.getSharedPreferences("diagnostics_downloads",Context.MODE_PRIVATE);
-   String saved=prefs.getString(URI_KEY,"");
-   if(!saved.isEmpty()){
-    try{
-     Uri existing=Uri.parse(saved);
-     if(!PATH.equals(prefs.getString("downloads_path",""))){
-      ContentValues destination=new ContentValues();destination.put(MediaStore.MediaColumns.RELATIVE_PATH,PATH);
-      if(resolver.update(existing,destination,null,null)!=1)throw new IOException("Diagnostic move failed");
-      prefs.edit().putString("downloads_path",PATH).apply();
-     }
-     write(resolver,existing,snapshot);
-     reportedFailure=false;
-     return;
-    }catch(FileNotFoundException|SecurityException stale){
-     prefs.edit().remove(URI_KEY).apply();
+   // Publish oldest first. A rotation during copying schedules another pass.
+   for(int slot=Diagnostics.COUNT-1;slot>=0;slot--){
+    try(FileInputStream in=Diagnostics.open(slot)){
+     if(in==null)continue;
+     long id=android.system.Os.fstat(in.getFD()).st_ino;
+     long size=in.getChannel().size();
+     String name="ambilight-hue-diagnostics"+(slot==0?"":String.format(Locale.ROOT,"-%02d",slot))+".jsonl";
+     if(Build.VERSION.SDK_INT<29)legacy(slot,name,in,id,size);
+     else media(slot,name,in,id,size);
     }
    }
-   ContentValues values=new ContentValues();
-   values.put(MediaStore.MediaColumns.DISPLAY_NAME,NAME);
-   values.put(MediaStore.MediaColumns.MIME_TYPE,"application/x-ndjson");
-   values.put(MediaStore.MediaColumns.RELATIVE_PATH,PATH);
-   values.put(MediaStore.MediaColumns.IS_PENDING,1);
-   Uri file=resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);
-   if(file==null)throw new IOException("Download creation failed");
-   boolean published=false;
-   try{
-    write(resolver,file,snapshot);
-    values.clear();
-    values.put(MediaStore.MediaColumns.IS_PENDING,0);
-    if(resolver.update(file,values,null,null)!=1)throw new IOException("Download publication failed");
-    prefs.edit().putString(URI_KEY,file.toString()).putString("downloads_path",PATH).apply();
-    published=true;
-   }finally{
-    if(!published)resolver.delete(file,null,null);
-   }
    reportedFailure=false;
-  }catch(IOException|RuntimeException error){
+  }catch(Exception error){
    if(!reportedFailure)Log.w("HueDiagnostics","diagnostic_download_failed "+error.getClass().getSimpleName());
    reportedFailure=true;
   }
  }
-
- private static void write(ContentResolver resolver,Uri file,byte[] data)throws IOException{
-  try(OutputStream stream=resolver.openOutputStream(file,"rwt")){
-   if(stream==null)throw new IOException("Download stream unavailable");
-   stream.write(data);
+ private long offset(int slot,String target,long id,long size,long actual){
+  return target.equals(destination[slot])&&inode[slot]==id&&written[slot]==actual&&actual<=size?actual:0;
+ }
+ private void copied(int slot,String target,long id,long size){
+  destination[slot]=target;inode[slot]=id;written[slot]=size;
+ }
+ private static void copy(FileInputStream in,OutputStream out,long offset,long size)throws IOException{
+  in.getChannel().position(offset);
+  byte[] buffer=new byte[16384];
+  while(offset<size){
+   int n=in.read(buffer,0,(int)Math.min(buffer.length,size-offset));
+   if(n<0)throw new EOFException();
+   out.write(buffer,0,n);offset+=n;
   }
+ }
+ private void legacy(int slot,String name,FileInputStream in,long id,long size)throws IOException{
+  File base=context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)==android.content.pm.PackageManager.PERMISSION_GRANTED
+    ?Environment.getExternalStorageDirectory():context.getExternalFilesDir(null);
+  if(base==null)throw new IOException("Storage unavailable");
+  File dir=new File(base,PATH);
+  if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Diagnostic folder unavailable");
+  File target=new File(dir,name);
+  String path=target.getPath();
+  long start=offset(slot,path,id,size,target.length());
+  if(start==size&&target.exists())return;
+  if(start>0){
+   try(FileOutputStream out=new FileOutputStream(target,true)){copy(in,out,start,size);}
+  }else{
+   android.util.AtomicFile file=new android.util.AtomicFile(target);
+   FileOutputStream out=file.startWrite();
+   try{copy(in,out,0,size);file.finishWrite(out);}
+   catch(IOException e){file.failWrite(out);throw e;}
+  }
+  copied(slot,path,id,size);
+ }
+ private void media(int slot,String name,FileInputStream in,long id,long size)throws IOException{
+  ContentResolver resolver=context.getContentResolver();
+  SharedPreferences prefs=context.getSharedPreferences("diagnostics_downloads",0);
+  String key=slot==0?"downloads_uri":"downloads_uri_"+slot;
+  String saved=prefs.getString(key,"");
+  if(!saved.isEmpty()){
+   Uri uri=Uri.parse(saved);
+   try{
+    if(slot==0&&!PATH.equals(prefs.getString("downloads_path",""))){
+     ContentValues move=new ContentValues();move.put(MediaStore.MediaColumns.RELATIVE_PATH,PATH);
+     if(resolver.update(uri,move,null,null)!=1)throw new FileNotFoundException();
+     prefs.edit().putString("downloads_path",PATH).apply();
+    }
+    write(resolver,uri,slot,in,id,size);
+    return;
+   }catch(FileNotFoundException|SecurityException stale){prefs.edit().remove(key).apply();}
+  }
+  ContentValues values=new ContentValues();
+  values.put(MediaStore.MediaColumns.DISPLAY_NAME,name);
+  values.put(MediaStore.MediaColumns.MIME_TYPE,"application/x-ndjson");
+  values.put(MediaStore.MediaColumns.RELATIVE_PATH,PATH);
+  values.put(MediaStore.MediaColumns.IS_PENDING,1);
+  Uri uri=resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);
+  if(uri==null)throw new IOException("Download creation failed");
+  boolean published=false;
+  try{
+   write(resolver,uri,slot,in,id,size);
+   values.clear();values.put(MediaStore.MediaColumns.IS_PENDING,0);
+   if(resolver.update(uri,values,null,null)!=1)throw new IOException("Download publication failed");
+   SharedPreferences.Editor edit=prefs.edit().putString(key,uri.toString());
+   if(slot==0)edit.putString("downloads_path",PATH);
+   edit.apply();published=true;
+  }finally{if(!published)resolver.delete(uri,null,null);}
+ }
+ private void write(ContentResolver resolver,Uri uri,int slot,FileInputStream in,long id,long size)throws IOException{
+  String target=uri.toString();
+  if(target.equals(destination[slot])&&inode[slot]==id&&written[slot]==size&&slot!=0)return;
+  ParcelFileDescriptor fd=resolver.openFileDescriptor(uri,"rw");
+  if(fd==null)throw new IOException("Download stream unavailable");
+  try(FileOutputStream out=new ParcelFileDescriptor.AutoCloseOutputStream(fd)){
+   long start=offset(slot,target,id,size,out.getChannel().size());
+   if(start!=size||start==0){
+    out.getChannel().truncate(start);out.getChannel().position(start);
+    copy(in,out,start,size);
+   }
+  }
+  copied(slot,target,id,size);
  }
 }

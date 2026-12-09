@@ -8,6 +8,8 @@ import android.content.pm.PackageInstaller;
 public final class UpdateInstallReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context context, Intent intent) {
         int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+        Diagnostics.init(context);
+        Diagnostics.event("update","update.installer","status="+status);
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             Intent confirmation = intent.getParcelableExtra(Intent.EXTRA_INTENT);
             if (confirmation != null) {

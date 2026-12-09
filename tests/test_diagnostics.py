@@ -45,12 +45,23 @@ public class Harness {
    Diagnostics.error("test-id","GET.body.read.error",top);
    String first=Diagnostics.export();
    if(first.contains("PRIVATE_")||!first.contains("SocketTimeoutException")||!first.contains("GET.body.read.error")||!first.contains("category=timeout"))throw new AssertionError(first);
-   for(int i=0;i<1600;i++)Diagnostics.event("rotate","event","entry="+i+" "+"x".repeat(200));
+   for(int i=0;i<13000;i++)Diagnostics.event("rotate","event","entry="+i+" "+"ž".repeat(480));
    File dir=new File(System.getProperty("test.dir"),"diagnostics");
-   if(dir.listFiles().length!=3)throw new AssertionError("rotation");
-   for(File f:dir.listFiles())if(f.length()>65536)throw new AssertionError("size");
-   if(!Diagnostics.export().contains("entry=1599"))throw new AssertionError("latest missing");
-  }else if(!Diagnostics.export().contains("entry=1599"))throw new AssertionError("reopen lost logs");
+   if(dir.listFiles().length!=10)throw new AssertionError("rotation");
+   for(File f:dir.listFiles())if(f.length()>1048576)throw new AssertionError("size");
+   int last=-1;
+   for(int slot=9;slot>=0;slot--){
+    File f=new File(dir,slot==0?"current.jsonl":"previous-"+slot+".jsonl");
+    for(String line:Files.readAllLines(f.toPath())){
+     int index=Integer.parseInt(line.split("entry=")[1].split(" ")[0]);
+     if(last>=0&&index!=last+1)throw new AssertionError("gap or overlap");
+     last=index;
+    }
+   }
+   if(last!=12999||new File(dir,"previous-9.jsonl").length()==0)throw new AssertionError("archive");
+   if(Diagnostics.export().getBytes("UTF-8").length>192*1024)throw new AssertionError("Binder size");
+   if(!Diagnostics.export().contains("entry=12999"))throw new AssertionError("latest missing");
+  }else if(!Diagnostics.export().contains("entry=12999"))throw new AssertionError("reopen lost logs");
  }
 }'''
   }

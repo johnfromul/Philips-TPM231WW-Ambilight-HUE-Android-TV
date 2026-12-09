@@ -12,7 +12,12 @@ import java.util.UUID;
 /** Only fixed event fields, exception types and stack frames: never raw API data. */
 final class Diagnostics {
  private static final String TAG="HueDiagnostics";
- private static final int LIMIT=65536;
+ static final int LIMIT=1024*1024, COUNT=10;
+ static synchronized FileInputStream open(int slot)throws IOException{
+  File f=file(slot);
+  return f.isFile()?new FileInputStream(f):null;
+ }
+ private static File file(int slot){return new File(directory,slot==0?"current.jsonl":"previous-"+slot+".jsonl");}
  private static File directory;
  private static DownloadsDiagnostics downloads;
  static synchronized void init(Context c) {
@@ -27,14 +32,18 @@ final class Diagnostics {
    row.put("id",id);row.put("stage",stage);row.put("detail",detail);
    String line=row.toString();Log.i(TAG,line);
    if(directory==null)return;
-   File current=new File(directory,"current.jsonl");
-   if(current.length()+line.length()*4+1>LIMIT){
-    File older=new File(directory,"previous-2.jsonl"),previous=new File(directory,"previous-1.jsonl");
-    if(older.exists()&&!older.delete())return;
-    if(previous.exists()&&!previous.renameTo(older))return;
-    if(current.exists()&&!current.renameTo(previous))return;
+   byte[] bytes=(line+"\n").getBytes("UTF-8");
+   if(bytes.length>LIMIT)throw new IOException("Oversized diagnostic event");
+   File current=file(0);
+   if(current.length()+bytes.length>LIMIT){
+    File oldest=file(COUNT-1);
+    if(oldest.exists()&&!oldest.delete())throw new IOException("Cannot expire log");
+    for(int i=COUNT-2;i>=0;i--){
+     File from=file(i);
+     if(from.exists()&&!from.renameTo(file(i+1)))throw new IOException("Cannot rotate log");
+    }
    }
-   try(FileOutputStream out=new FileOutputStream(current,true)){out.write((line+"\n").getBytes("UTF-8"));}
+   try(FileOutputStream out=new FileOutputStream(current,true)){out.write(bytes);}
    downloads.changed();
   }catch(Exception ignored){Log.w(TAG,"diagnostic_storage_failed");}
  }
@@ -58,14 +67,23 @@ final class Diagnostics {
  }
  static synchronized String export() throws IOException {
   if(directory==null)return "";
-  ByteArrayOutputStream out=new ByteArrayOutputStream();
-  for(String name:new String[]{"previous-2.jsonl","previous-1.jsonl","current.jsonl"}){
-   File f=new File(directory,name);if(!f.exists())continue;
-   try(FileInputStream in=new FileInputStream(f)){
-    byte[] buffer=new byte[4096];int n;int remaining=LIMIT;
-    while(remaining>0&&(n=in.read(buffer,0,Math.min(buffer.length,remaining)))!=-1){out.write(buffer,0,n);remaining-=n;}
+  // Keep the provider reply small enough for Binder. Downloads holds the full history.
+  int remaining=192*1024;
+  java.util.LinkedList<String> parts=new java.util.LinkedList<>();
+  for(int i=0;i<COUNT&&remaining>0;i++){
+   File f=file(i);if(!f.isFile())continue;
+   try(RandomAccessFile in=new RandomAccessFile(f,"r")){
+    int size=(int)Math.min(in.length(),remaining);
+    long start=in.length()-size;
+    boolean partial=false;
+    if(start>0){in.seek(start-1);partial=in.read()!='\n';}
+    in.seek(start);
+    byte[] bytes=new byte[size];in.readFully(bytes);remaining-=size;
+    int offset=0;
+    if(partial)while(offset<size&&bytes[offset++]!='\n'){}
+    parts.addFirst(new String(bytes,offset,size-offset,"UTF-8"));
    }
   }
-  return out.toString("UTF-8");
+  return String.join("",parts);
  }
 }
