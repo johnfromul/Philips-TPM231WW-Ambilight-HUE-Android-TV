@@ -11,6 +11,22 @@ final class EntertainmentMapping {
    this.channelId=channelId;this.pixelIndex=pixelIndex;this.brightness=brightness;
   }
  }
+ // Preserve Bridge channel IDs even when only a subset is selected.
+ static Entry[] selected(java.util.Map<Integer,Integer> channels,int[] lamps,int[] levels)throws java.io.IOException{
+  if(lamps.length==0||lamps.length!=levels.length)throw new java.io.IOException("Invalid selection");
+  Entry[] result=new Entry[lamps.length];
+  HashSet<Integer> seen=new HashSet<>();
+  for(int i=0;i<lamps.length;i++){
+   if(!seen.add(lamps[i]))throw new java.io.IOException("Duplicate lamp");
+   for(java.util.Map.Entry<Integer,Integer> pair:channels.entrySet()){
+    if(pair.getValue()!=lamps[i])continue;
+    if(result[i]!=null)throw new java.io.IOException("Ambiguous lamp");
+    result[i]=new Entry(pair.getKey(),i+1,levels[i]);
+   }
+   if(result[i]==null)throw new java.io.IOException("Selected light missing from area");
+  }
+  return result;
+ }
  static HueStreamV2Frame.Channel[] channels(Entry[] map,int[][] pixels){
   if(map==null||map.length<1||map.length>HueStreamV2Frame.MAX_CHANNELS||pixels==null||pixels.length!=10)throw new IllegalArgumentException("Invalid mapping or pixel count");
   HashSet<Integer> used=new HashSet<>();HueStreamV2Frame.Channel[] result=new HueStreamV2Frame.Channel[map.length];

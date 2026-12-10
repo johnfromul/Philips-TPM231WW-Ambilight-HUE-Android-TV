@@ -83,10 +83,16 @@ final class AppUpdates {
             LegacyUpdates item = LegacyUpdates.select(new ByteArrayInputStream(index.toByteArray()),beta,code(installed));
             Diagnostics.event("update","update.checked","installed="+code(installed)+" beta="+beta
                     +" candidate="+(item==null?"none":item.code));
+            if(item==null&&!beta){
+                LegacyUpdates stable=LegacyUpdates.select(new ByteArrayInputStream(index.toByteArray()),false,0);
+                if(stable!=null&&stable.code<code(installed))return () -> new AlertDialog.Builder(activity)
+                    .setMessage(String.format(SetupStrings.get(activity,"stable_old"),stable.version))
+                    .setPositiveButton(android.R.string.ok,null).show();
+            }
             if (item==null) return () -> message(activity,"current");
             String name=item.version+("beta".equals(item.channel)?" (beta)":"");
             return () -> new AlertDialog.Builder(activity)
-                    .setMessage(String.format(label(activity, "available"), name))
+                    .setMessage(String.format(label(activity, "available"), name)+"\n\n"+SetupStrings.get(activity,"reopen"))
                     .setNegativeButton(Strings.get(activity, "cancel"), null)
                     .setPositiveButton(label(activity, "install"), (d,w) -> install(activity,item))
                     .show();

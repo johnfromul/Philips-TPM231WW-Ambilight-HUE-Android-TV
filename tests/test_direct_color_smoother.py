@@ -5,6 +5,11 @@ class SmootherTest(unittest.TestCase):
   root=pathlib.Path(__file__).resolve().parents[1]
   source='''package local.tv.hue;
 public class Test {public static void main(String[] a){
+ DirectColorSmoother fast=new DirectColorSmoother(0,200);
+ fast.apply(new int[][]{{0,0,0}},0);
+ int[] boosted=fast.apply(new int[][]{{50000,25000,0},{100,200,300}},0)[0];
+ if(boosted[0]!=65535||Math.abs(boosted[1]-32768)>1||boosted[2]!=0)throw new AssertionError();
+ if(fast.apply(new int[][]{{100,200,300}},0)[0][2]!=600)throw new AssertionError();
  DirectColorSmoother s=new DirectColorSmoother();
  int[][] x=s.apply(new int[][]{{0,0,0},{255,0,0}},0);if(x[0][0]!=0||x[1][0]!=255)throw new AssertionError();
  x=s.apply(new int[][]{{255,0,0},{0,0,0}},40_000_000L);if(x[0][0]<1||x[0][0]>30||x[1][0]<225)throw new AssertionError();

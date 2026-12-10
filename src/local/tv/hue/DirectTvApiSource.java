@@ -31,13 +31,14 @@ final class DirectTvApiSource implements RootSyncCore.Source {
  }
  public void start(List<RootSyncCore.Lamp> selection)throws Exception{
   if(selection==null||selection.isEmpty()||selection.size()>10)throw new IllegalArgumentException("Invalid selection");
-  lamps=new ArrayList<>(selection);client=new TvApiClient(context);smoother=new DirectColorSmoother(DirectSmoothing.seconds(context));diagnosticWindow=System.nanoTime();
+  lamps=new ArrayList<>(selection);client=new TvApiClient(context);smoother=DirectSmoothing.create(context);diagnosticWindow=System.nanoTime();
   android.content.SharedPreferences tuning=context.getSharedPreferences("direct_tuning",0);
   blendZones=tuning.getBoolean("blend_zones",true);compensateBorders=tuning.getBoolean("compensate_borders",true);borderCompensator=new DirectBorderCompensator();colorMode=tuning.getInt("color_mode",tuning.getBoolean("color_correction",true)?1:0);
   if(colorMode<0||colorMode>2)colorMode=1;
   Diagnostics.event(diagnosticId,"direct.tuning","blend_zones="+blendZones+" compensate_borders="+compensateBorders+" color_mode="+colorMode);
   JSONObject topology=client.getAmbilightTopology();
   sizes=JointSpace.topology(topology);
+  JointSpace.rememberSides(context,sizes);
   processed="processed".equals(JointSpace.resolved(context));
   for(RootSyncCore.Lamp l:lamps){int side=l.angle<=3?0:l.angle==4?1:l.angle<=8?2:3;if(sizes[side]==0)throw new IOException("Selected TV side has no Ambilight zones");}
   client.openMeasuredStream();

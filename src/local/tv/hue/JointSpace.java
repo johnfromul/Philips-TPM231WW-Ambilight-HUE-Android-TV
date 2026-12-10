@@ -23,6 +23,16 @@ final class JointSpace {
   String choice=selected(c);
   return "auto".equals(choice)?c.getSharedPreferences("zone_probe",0).getString("source","measured"):choice;
  }
+ static void rememberSides(Context c,int[] sizes){
+  int mask=0;
+  for(int i=0;i<10;i++)if(sizes[i<4?0:i==4?1:i<9?2:3]>0)mask|=1<<i;
+  c.getSharedPreferences("zone_probe",0).edit().putString("side_mask",Integer.toString(mask)).apply();
+ }
+ static int positions(Context c){
+  if(useAir(c))return 1023;
+  int mask=Integer.parseInt(c.getSharedPreferences("zone_probe",0).getString("side_mask","1023"));
+  return mask==0?1023:mask;
+ }
  static int[] topology(JSONObject topology)throws Exception{
   int[] sizes=new int[4];int total=0;
   for(int i=0;i<4;i++){
@@ -84,6 +94,7 @@ final class JointSpace {
   catch(Exception e){Diagnostics.error("zones","probe.ambilight_power.failed",e);}
   api.limitOperationTime(8000);
   int[] sizes=topology(api.getAmbilightTopology());
+  rememberSides(c,sizes);
   Diagnostics.event("zones","probe.topology","left,top,right,bottom="+Arrays.toString(sizes));
   Sample measured=sample(c,sizes,false),processed=sample(c,sizes,true);
   String source=choose(selected(c),measured,processed,MainMenuFooter.qm161());

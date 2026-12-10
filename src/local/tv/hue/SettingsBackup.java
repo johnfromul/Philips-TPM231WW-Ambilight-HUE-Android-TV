@@ -128,6 +128,17 @@ final class SettingsBackup {
     else editor.putFloat(name,(float)((JSONObject)value).getDouble("float"));
    }
    if(!editor.commit())throw new IOException("Could not save settings");
+   Map<String,?> restored=context.getSharedPreferences(store,0).getAll();
+   for(Iterator<String> it=values.keys();it.hasNext();){
+    String key=it.next();Object expected=values.get(key);
+    if(expected instanceof JSONObject){
+     JSONObject typed=(JSONObject)expected;
+     if(typed.has("long"))expected=Long.valueOf(typed.getLong("long"));
+     else expected=Float.valueOf((float)typed.getDouble("float"));
+    }
+    if(!expected.equals(restored.get(key)))throw new IOException("Restored setting mismatch");
+   }
+   Diagnostics.event("backup","backup.store.checked","store="+store+" fields="+values.length());
   }
  }
 

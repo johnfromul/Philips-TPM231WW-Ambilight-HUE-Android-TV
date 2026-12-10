@@ -43,7 +43,7 @@ final class AmbilightAirSource implements RootSyncCore.Source {
  public String capture(){return MARKER;}
  public void start(List<RootSyncCore.Lamp> selection)throws Exception{
   lamps=selection;
-  smoother=new DirectColorSmoother(DirectSmoothing.seconds(context));
+  smoother=DirectSmoothing.create(context);
   WifiManager wifi=context.getSystemService(WifiManager.class);
   if(wifi!=null){lock=wifi.createMulticastLock("AmbilightHueAir");lock.acquire();}
   socket=new MulticastSocket(null);

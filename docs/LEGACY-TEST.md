@@ -1,15 +1,16 @@
 # Testing Direct Sync on older Philips Android TVs
 
-[Download 1.15-legacy4](https://raw.githubusercontent.com/johnfromul/Philips-TPM231WW-Ambilight-HUE-Android-TV/legacy-support/release/Ambilight-Hue-1.15-legacy4.apk) · [SHA-256](../release/SHA256SUMS-1.15-legacy4.txt)
+[Download 1.15-legacy5](https://raw.githubusercontent.com/johnfromul/Philips-TPM231WW-Ambilight-HUE-Android-TV/legacy-support/release/Ambilight-Hue-1.15-legacy5.apk) · [SHA-256](../release/SHA256SUMS-1.15-legacy5.txt)
 
-**Testing the in-app update? Start with [1.15-legacy3](https://raw.githubusercontent.com/johnfromul/Philips-TPM231WW-Ambilight-HUE-Android-TV/legacy-support/release/Ambilight-Hue-1.15-legacy3.apk).** Install it over your current app with `adb install -r ".\Ambilight-Hue-1.15-legacy3.apk"`. Do not install legacy4 manually for this test.
+## Testing the update from legacy4 to legacy5
 
-1. Stop sync. Open **Advanced settings → Check for updates**. With beta off, check that no newer version is offered.
-2. Open the dialog again, select **Include beta versions** and check again. Accept **1.15-legacy4** and confirm the Android installer. If Android asks for permission, allow this source and repeat the check.
-3. Reopen the app and verify the version, language, pairing, light settings and beta preference. Check once more. Legacy4 should no longer be offered.
-4. Start and stop Direct Sync. If anything fails, note the time and copy the entire diagnostic folder.
+1. Keep legacy4 installed and stop sync. Back up your settings.
+2. Open **Advanced settings → Check for updates**, enable **Include beta versions** and check again. Select **1.15-legacy5** and confirm installation. If Android requests permission, allow this source and repeat the check.
+3. Reopen the app manually. Check the version, language, pairings and saved light settings.
+4. Change a light selection, go back and discard. Reopen to verify the saved selection. Repeat with Save and try syncing a subset. Check the omitted lights on the physical Bridge.
+5. Compare measured and processed on the same scene. Try zero smoothing for response time and adjust brightness separately (50–200%, default 100%). Check unavailable positions on three-sided TVs. Verify remote navigation skips disabled controls. Stop sync before changing the source or opening backup and restore.
 
-Legacy3 (97) and legacy4 (98) have the same features. The version increment makes this an in-place update test. Both include the changes from legacy2.
+**Returning to stable.** Turning off beta keeps the installed app. Wait for a compatible stable update with a higher Android version code to keep your local data. If an older stable Legacy release is available, the updater explains the manual option. First export a backup, copy it off the TV and check whether the older version supports it. Uninstalling the beta removes local settings and pairing data. Install the compatible stable APK manually and restore a supported backup or pair and configure again. No stable Legacy release is currently listed.
 
 This experimental branch starts from the standard 1.15-test26a app. The first hardware target is the 2016 Philips 55POS901F/12 running Android TV 8.0 and QM161E.0.26.70.1. The firmware contains JointSpace handlers for PIN pairing, topology and colours. In legacy1, a tester paired by PIN and confirmed both colour sources with a V2 Bridge on this TV. Other generations still need individual tests. Zone counts are read from each TV and can vary by model and screen size. The 55POS901F/12 reported 14 zones and the 65OLED909/12 reported 23.
 

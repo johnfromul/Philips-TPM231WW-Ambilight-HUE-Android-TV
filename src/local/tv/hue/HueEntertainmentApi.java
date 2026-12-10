@@ -52,7 +52,7 @@ final class HueEntertainmentApi implements EntertainmentLease.Bridge {
   verifyResources(channels,lightResources(),request("GET","/clip/v2/resource/entertainment",null).getJSONArray("data"),lamps,mapping);
  }
  static void verifyResources(JSONArray channels,JSONArray lights,JSONArray services,List<RootSyncCore.Lamp> lamps,EntertainmentMapping.Entry[] mapping)throws Exception {
-  if(channels.length()!=mapping.length||channels.length()!=lamps.size())throw new IOException("Each Entertainment channel must map to one selected light");
+  if(mapping.length==0||mapping.length!=lamps.size()||mapping.length>channels.length())throw new IOException("Incomplete selected light mapping");
   Map<Integer,Integer> channelToLamp=channelLights(channels,lights,services);
   HashSet<Integer> matched=new HashSet<>();
   for(EntertainmentMapping.Entry entry:mapping){
@@ -111,15 +111,11 @@ final class HueEntertainmentApi implements EntertainmentLease.Bridge {
  }
  static EntertainmentMapping.Entry[] resolveMapping(JSONArray channels,JSONArray lights,JSONArray services,List<RootSyncCore.Lamp> lamps)throws Exception {
   Map<Integer,Integer> channelToLamp=channelLights(channels,lights,services);
-  EntertainmentMapping.Entry[] result=new EntertainmentMapping.Entry[channels.length()];
-  for(int i=0;i<channels.length();i++){
-   JSONObject channel=channels.getJSONObject(i);
-   Integer lamp=channelToLamp.get(channel.getInt("channel_id"));int pixel=-1;
-   for(int j=0;j<lamps.size();j++)if(lamp!=null&&lamps.get(j).id==lamp)pixel=j;
-   if(pixel<0)throw new IOException("Channel has no selected lamp");
-   result[i]=new EntertainmentMapping.Entry(channel.getInt("channel_id"),pixel+1,lamps.get(pixel).brightness);
-  }
+  int[] ids=new int[lamps.size()],levels=new int[lamps.size()];
+  for(int i=0;i<ids.length;i++){ids[i]=lamps.get(i).id;levels[i]=lamps.get(i).brightness;}
+  EntertainmentMapping.Entry[] result=EntertainmentMapping.selected(channelToLamp,ids,levels);
   verifyResources(channels,lights,services,lamps,result);
+  Diagnostics.event("direct","direct.mapping","selected="+result.length+" total="+channels.length());
   return result;
  }
  JSONObject lightResource(String id) throws Exception {
